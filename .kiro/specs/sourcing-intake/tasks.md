@@ -50,7 +50,7 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
     - Each scenario produces the documented defect; pushed webhooks verify with the shared secret.
     - _Requirements: 11.2–11.4_
 
-- [ ] 4. Wave 4: Source adapters and intake paths
+- [x] 4. Wave 4: Source adapters and intake paths
   - [x] 4.1 Implement the source adapter port and HTTP client
     - `SourceProviderPort`, shared httpx client with timeouts, backoff, jitter and `Retry-After`; `ProviderAuthError` handling.
     - _Requirements: 3.5, 3.6_
@@ -60,7 +60,7 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
   - [x] 4.3 Implement the raw store and webhook receiver
     - `POST /v1/sources/{provider}/webhooks`, raw records plus `process_raw_record` command in one transaction, duplicate-event handling, quarantine store.
     - _Requirements: 4.1–4.5, 2.4_
-  - [ ]* 4.4 Write adapter contract tests
+  - [x]* 4.4 Write adapter contract tests
     - Run both adapters against the Fake_Sources ASGI app: paging, resume download, 429 and 5xx retry, 401 disablement, malformed payload quarantine.
     - _Requirements: 3.3–3.6, 2.4_
 
