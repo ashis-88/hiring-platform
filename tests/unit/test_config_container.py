@@ -60,6 +60,7 @@ def test_container_accepts_injected_backends_in_production() -> None:
         source_api_backend="injected",
         naukri_base_url="https://partner.naukri.example/v1",
         linkedin_base_url="https://api.linkedin.example/v2",
+        outreach_base_url="https://outreach.example/v1",
     )
     container = ApplicationContainer(
         settings=settings,
@@ -90,6 +91,7 @@ def test_injected_sources_refuse_fake_or_insecure_urls(url: str) -> None:
         source_api_backend="injected",
         naukri_base_url=url,
         linkedin_base_url="https://api.linkedin.example/v2",
+        outreach_base_url="https://outreach.example/v1",
     )
     with pytest.raises(SourceConfigurationError):
         ApplicationContainer(
@@ -110,3 +112,24 @@ def test_injected_backend_without_adapter_fails_closed() -> None:
 def test_environment_secret_provider_is_forbidden_directly(environment: str) -> None:
     with pytest.raises(SecretConfigurationError):
         EnvironmentSecretProvider(environment=environment)  # type: ignore[arg-type]
+
+
+def test_production_requires_https_outreach() -> None:
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        environment="production",
+        secret_provider_backend="injected",
+        operator_notifier_backend="injected",
+        object_storage_backend="injected",
+        source_api_backend="injected",
+        naukri_base_url="https://partner.naukri.example/v1",
+        linkedin_base_url="https://api.linkedin.example/v2",
+        outreach_base_url="http://outreach.example/v1",
+    )
+    with pytest.raises(ContainerConfigurationError, match="https"):
+        ApplicationContainer(
+            settings=settings,
+            secret_provider=StubSecrets(),
+            operator_notifier=StubNotifier(),
+            object_storage=InMemoryObjectStorage(),
+        )

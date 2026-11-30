@@ -17,6 +17,8 @@ from hiring_platform.candidates.service import CandidateService
 from hiring_platform.config import Settings
 from hiring_platform.cv.storage import LocalFilesystemObjectStorage, ObjectStoragePort
 from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS, SourceProvider
+from hiring_platform.forwarding.client import HttpOutreachClient, OutreachClientPort
+from hiring_platform.forwarding.service import ForwardingService, queue_if_auto
 from hiring_platform.jobs.service import JobService
 from hiring_platform.persistence.api_keys import DatabaseApiKeyStore
 from hiring_platform.persistence.database import Database
@@ -44,6 +46,7 @@ class ApplicationContainer:
     http_client: httpx.AsyncClient | None = None
     operator_notifier: OperatorNotifierPort | None = None
     object_storage: ObjectStoragePort | None = None
+    outreach_client: OutreachClientPort | None = None
     authenticator: ApiKeyAuthenticator = field(init=False)
     jobs: JobService = field(init=False)
     sources: dict[SourceProvider, SourceProviderPort] = field(init=False)
@@ -52,6 +55,9 @@ class ApplicationContainer:
     notifier: OperatorNotifierPort = field(init=False)
     storage: ObjectStoragePort = field(init=False)
     sourcing_queries: SourcingQueryService = field(init=False)
+    forwarding: ForwardingService = field(init=False)
+    outreach: OutreachClientPort = field(init=False)
+    _outreach_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.settings.environment in PRODUCTION_LIKE_ENVIRONMENTS:
@@ -77,12 +83,30 @@ class ApplicationContainer:
         self.sources = self.source_adapters or build_sources(
             self.settings, self.secret_provider, self.http_client
         )
-        self.applications = ApplicationService(self.database)
+        self.applications = ApplicationService(self.database, after_evaluation=[queue_if_auto])
         self.jobs = JobService(self.database, change_listeners=[self.applications.job_changed])
         self.candidates = CandidateService(
             self.database, on_candidate_changed=self.applications.candidate_changed
         )
         self.sourcing_queries = SourcingQueryService(self.database)
+        self.forwarding = ForwardingService(self.database, self.applications)
+        if self.outreach_client is not None:
+            self.outreach = self.outreach_client
+        else:
+            if self.settings.environment in PRODUCTION_LIKE_ENVIRONMENTS and not (
+                self.settings.outreach_base_url.startswith("https://")
+            ):
+                raise ContainerConfigurationError("outreach_base_url must use https")
+            self._outreach_http = httpx.AsyncClient(
+                timeout=httpx.Timeout(self.settings.outreach_timeout_seconds),
+                follow_redirects=False,
+            )
+            self.outreach = HttpOutreachClient(
+                self._outreach_http,
+                base_url=self.settings.outreach_base_url,
+                secrets=self.secret_provider,
+                token_secret=self.settings.outreach_token_secret,
+            )
         if self.operator_notifier is not None:
             self.notifier = self.operator_notifier
         elif self.settings.operator_notifier_backend == "local":
@@ -141,4 +165,6 @@ class ApplicationContainer:
     async def close(self) -> None:
         if self.http_client is not None:
             await self.http_client.aclose()
+        if self._outreach_http is not None:
+            await self._outreach_http.aclose()
         await self.db.dispose()

@@ -8,6 +8,8 @@ from hiring_platform.api.dependencies import ContainerDep, RecruiterActor
 from hiring_platform.applications.contracts import (
     ApplicationListOut,
     ApplicationOut,
+    ApproveIn,
+    ApproveResultOut,
     AttachIn,
     OverrideIn,
 )
@@ -38,6 +40,20 @@ async def get_application(
     application_id: UUID, actor: RecruiterActor, container: ContainerDep
 ) -> ApplicationOut:
     return await container.applications.get(actor, application_id)
+
+
+@router.post("/applications/approve", response_model=ApproveResultOut)
+async def approve_applications(
+    body: ApproveIn, actor: RecruiterActor, container: ContainerDep
+) -> ApproveResultOut:
+    return await container.forwarding.approve(actor, body.application_ids)
+
+
+@router.post("/applications/{application_id}/retry", response_model=ApplicationOut)
+async def retry_forward(
+    application_id: UUID, actor: RecruiterActor, container: ContainerDep
+) -> ApplicationOut:
+    return await container.forwarding.retry(actor, application_id)
 
 
 @router.post("/applications/{application_id}/override-match", response_model=ApplicationOut)

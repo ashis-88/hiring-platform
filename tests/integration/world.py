@@ -15,6 +15,7 @@ from fake_sources.state import FakeState
 from hiring_platform.config import Settings
 from hiring_platform.container import ApplicationContainer
 from hiring_platform.cv.storage import InMemoryObjectStorage
+from hiring_platform.forwarding.client import InMemoryOutreachClient
 from hiring_platform.security.secrets import environment_variable_for
 from hiring_platform.sourcing.factory import build_sources
 from hiring_platform.workers.notifier import LogOperatorNotifier
@@ -31,6 +32,7 @@ class World:
     storage: InMemoryObjectStorage
     notifier: LogOperatorNotifier
     client: TenantClient
+    outreach: InMemoryOutreachClient
 
     @property
     def fake_state(self) -> FakeState:
@@ -67,6 +69,7 @@ async def world(
     )
     storage = InMemoryObjectStorage()
     notifier = LogOperatorNotifier(environment="test")
+    outreach = InMemoryOutreachClient()
     probe = container_factory(settings=settings)
     sources = build_sources(settings, probe.secrets, http)
     container = container_factory(
@@ -75,9 +78,10 @@ async def world(
         http_client=http,
         object_storage=storage,
         operator_notifier=notifier,
+        outreach_client=outreach,
     )
     worker = build_worker(
         container, owner="world", only_tenants=frozenset({tenant_client.tenant_id})
     )
-    yield World(fake, container, worker, storage, notifier, tenant_client)
+    yield World(fake, container, worker, storage, notifier, tenant_client, outreach)
     await http.aclose()

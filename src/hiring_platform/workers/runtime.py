@@ -6,6 +6,7 @@ from uuid import UUID
 
 from hiring_platform.container import ApplicationContainer
 from hiring_platform.cv.service import FetchCVHandler
+from hiring_platform.forwarding.service import ForwardApplicationHandler
 from hiring_platform.ingestion.pipeline import ProcessRawRecordHandler
 from hiring_platform.sourcing.poller import SourcingPoller
 from hiring_platform.workers.notifier import NotifyOperatorHandler
@@ -44,6 +45,9 @@ def build_worker(
         CommandType.NOTIFY_OPERATOR: NotifyOperatorHandler(outbox, container.notifier),
         CommandType.FETCH_CV: FetchCVHandler(
             outbox, container.sources, container.storage, container.applications
+        ),
+        CommandType.FORWARD_APPLICATION: ForwardApplicationHandler(
+            outbox, container.outreach, container.storage
         ),
     }
     periodic: list[tuple[str, PeriodicJob]] = []

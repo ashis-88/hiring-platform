@@ -100,7 +100,7 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
   - [x] 7.1 Implement the Outreach_Request builder
     - Field mapping, future-slot filter, vendored `outreach-request-v1.schema.json` with refresh script, schema and semantic validation.
     - _Requirements: 10.3, 10.4_
-  - [ ] 7.2 Implement the Outreach client and forwarder
+  - [x] 7.2 Implement the Outreach client and forwarder
     - `OutreachClientPort` with HTTP and in-memory adapters, Idempotency-Key versioning, response classification, global pause flag, approval and retry endpoints, auto-mode daily cap, operator notifications.
     - _Requirements: 10.1, 10.2, 10.5–10.11_
   - [ ]* 7.3 Write forwarding property and contract tests

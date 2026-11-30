@@ -174,6 +174,15 @@ class Outbox:
             return claimed
 
     @asynccontextmanager
+    async def guarded(self, command: ClaimedCommand) -> AsyncIterator[AsyncSession]:
+        """A tenant transaction that commits only while this worker still holds the lease. The
+        command stays leased; use for intermediate state before an external call."""
+
+        async with self.database.tenant_transaction(command.tenant_id) as session:
+            await self._lock_lease(session, command)
+            yield session
+
+    @asynccontextmanager
     async def fenced(self, command: ClaimedCommand) -> AsyncIterator[AsyncSession]:
         """A tenant transaction that commits only while this worker still holds the lease, and
         marks the command completed as part of the same commit."""

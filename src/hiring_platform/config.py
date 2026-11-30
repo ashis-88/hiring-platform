@@ -64,6 +64,12 @@ class Settings(BaseSettings):
     provider_backoff_base_seconds: float = Field(default=1.0, ge=0, le=60)
     provider_backoff_cap_seconds: float = Field(default=60.0, ge=0, le=600)
 
+    # Outreach_Service intake. The token is a secret name; the principal behind it must hold the
+    # ``upstream_system`` role and ``outreach:write`` scope there.
+    outreach_base_url: str = "http://127.0.0.1:8000/v1"
+    outreach_token_secret: str = "outreach-api-token"
+    outreach_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+
     @field_validator("database_url")
     @classmethod
     def _require_psycopg_driver(cls, value: PostgresDsn) -> PostgresDsn:

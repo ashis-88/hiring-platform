@@ -106,6 +106,7 @@ def test_every_missing_item_is_listed() -> None:
             has_current_cv=False,
             job_status=JobStatus.CLOSED,
             future_slots=0,
+            required_skills=0,
         )
     )
     assert set(result) == set(Missing)

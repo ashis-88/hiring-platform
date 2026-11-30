@@ -16,6 +16,7 @@ class Missing(StrEnum):
     CV = "cv"
     FUTURE_SLOT = "future_slot"
     JOB_NOT_OPEN = "job_not_open"
+    JOB_REQUIRED_SKILLS = "job_required_skills"
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +29,7 @@ class ReadinessFacts:
     snapshot_cv_allowed: bool
     job_status: JobStatus
     future_slots: int
+    required_skills: int = 1
 
 
 def missing_items(facts: ReadinessFacts) -> list[Missing]:
@@ -46,4 +48,6 @@ def missing_items(facts: ReadinessFacts) -> list[Missing]:
         missing.append(Missing.JOB_NOT_OPEN)
     if facts.future_slots == 0:
         missing.append(Missing.FUTURE_SLOT)
+    if facts.required_skills == 0:
+        missing.append(Missing.JOB_REQUIRED_SKILLS)
     return missing

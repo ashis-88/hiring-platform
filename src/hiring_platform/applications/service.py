@@ -229,6 +229,7 @@ class ApplicationService:
                     snapshot_cv_allowed=job.allow_profile_snapshot_cv,
                     job_status=JobStatus(job.status),
                     future_slots=future_slots,
+                    required_skills=len(required_names),
                 )
             )
         ]
