@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from hiring_platform.applications.service import ApplicationService
+from hiring_platform.candidates.service import CandidateService
 from hiring_platform.config import Settings
 from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS, SourceProvider
 from hiring_platform.jobs.service import JobService
@@ -20,6 +22,7 @@ from hiring_platform.security.api_keys import ApiKeyAuthenticator, ApiKeyStorePo
 from hiring_platform.security.secrets import SecretProviderPort, require_secret_provider
 from hiring_platform.sourcing.factory import build_sources
 from hiring_platform.sourcing.ports import SourceProviderPort
+from hiring_platform.workers.notifier import LogOperatorNotifier, OperatorNotifierPort
 
 logger = logging.getLogger("hiring_platform.container")
 
@@ -36,9 +39,13 @@ class ApplicationContainer:
     api_key_store: ApiKeyStorePort | None = None
     source_adapters: dict[SourceProvider, SourceProviderPort] | None = None
     http_client: httpx.AsyncClient | None = None
+    operator_notifier: OperatorNotifierPort | None = None
     authenticator: ApiKeyAuthenticator = field(init=False)
     jobs: JobService = field(init=False)
     sources: dict[SourceProvider, SourceProviderPort] = field(init=False)
+    applications: ApplicationService = field(init=False)
+    candidates: CandidateService = field(init=False)
+    notifier: OperatorNotifierPort = field(init=False)
 
     def __post_init__(self) -> None:
         if self.settings.environment in PRODUCTION_LIKE_ENVIRONMENTS:
@@ -64,7 +71,19 @@ class ApplicationContainer:
         self.sources = self.source_adapters or build_sources(
             self.settings, self.secret_provider, self.http_client
         )
+        self.applications = ApplicationService()
         self.jobs = JobService(self.database)
+        self.candidates = CandidateService(
+            self.database, on_candidate_changed=self.applications.candidate_changed
+        )
+        if self.settings.operator_notifier_backend == "local":
+            self.notifier = LogOperatorNotifier(environment=self.settings.environment)
+        elif self.operator_notifier is None:
+            raise ContainerConfigurationError(
+                "operator_notifier_backend is injected but none given"
+            )
+        else:
+            self.notifier = self.operator_notifier
 
     @property
     def db(self) -> Database:

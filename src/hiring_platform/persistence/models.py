@@ -145,6 +145,7 @@ class SourcingQuery(Base):
     interval_minutes: Mapped[int]
     enabled: Mapped[bool]
     next_run_at: Mapped[datetime]
+    pending_trigger: Mapped[str | None]
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
 
@@ -164,6 +165,7 @@ class SourcingRun(Base):
     error_code: Mapped[str | None]
     started_at: Mapped[datetime]
     ended_at: Mapped[datetime | None]
+    updated_at: Mapped[datetime]
 
 
 class WebhookEvent(Base):
@@ -211,6 +213,7 @@ class Candidate(Base):
     skills: Mapped[list[str]]
     education: Mapped[list[Any]]
     expected_compensation: Mapped[dict[str, Any] | None]
+    merged_into: Mapped[UUID | None]
     version: Mapped[int]
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
@@ -227,6 +230,7 @@ class CandidateSourceProfile(Base):
     profile_url: Mapped[str | None]
     last_modified: Mapped[datetime | None]
     last_raw_record_id: Mapped[UUID | None]
+    normalized: Mapped[dict[str, Any]]
 
 
 class CandidateContact(Base):

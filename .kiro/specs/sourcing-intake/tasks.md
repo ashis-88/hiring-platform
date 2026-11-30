@@ -65,10 +65,10 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
     - _Requirements: 3.3–3.6, 2.4_
 
 - [ ] 5. Wave 5: Ingestion
-  - [ ] 5.1 Implement the outbox and worker supervisor
+  - [x] 5.1 Implement the outbox and worker supervisor
     - Leased `SKIP LOCKED` claims, fenced completion, `retry-v1`, dead letters, `hiring-platform-worker` entry point running the poller, outbox and slot-expiry loops.
     - _Requirements: 3.2, 10.8_
-  - [ ] 5.2 Implement the ingestion pipeline and de-duplication
+  - [x] 5.2 Implement the ingestion pipeline and de-duplication
     - Raw record → Sourced_Candidate → normalize → resolve → merge with provenance → duplicate flags → Application creation for pull runs and mapped push jobs; duplicate-flag review endpoints.
     - _Requirements: 2.4, 3.8, 4.6, 4.7, 5.6, 6.1–6.6_
   - [ ] 5.3 Implement CV fetch and storage

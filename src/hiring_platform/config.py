@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     readiness_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
 
     secret_provider_backend: Backend = "local"
+    operator_notifier_backend: Backend = "local"
+
+    worker_interval_seconds: float = Field(default=5.0, gt=0, le=3600)
+    worker_lease_seconds: int = Field(default=120, ge=10, le=3600)
+    worker_batch_size: int = Field(default=20, ge=1, le=500)
 
     webhook_timestamp_tolerance_seconds: int = Field(default=300, ge=30, le=3600)
     webhook_max_body_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)

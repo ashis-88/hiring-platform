@@ -39,6 +39,7 @@ dev = [
 
 [project.scripts]
 hiring-platform-api = "hiring_platform.main:run"
+hiring-platform-worker = "hiring_platform.workers.main:run"
 fake-sources = "fake_sources.main:run"
 
 [tool.hatch.build.targets.wheel]

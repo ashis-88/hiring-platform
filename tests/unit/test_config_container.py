@@ -11,6 +11,11 @@ from hiring_platform.security.secrets import (
 from hiring_platform.sourcing.factory import SourceConfigurationError
 
 
+class StubNotifier:
+    async def notify(self, tenant_id: object, category: str, details: object) -> None:
+        return None
+
+
 class StubSecrets:
     def get(self, name: str) -> SecretValue:
         return SecretValue("x")
@@ -22,7 +27,11 @@ class StubSecrets:
 def test_defaults_are_local() -> None:
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
     assert settings.environment == "local"
-    assert settings.local_backends() == ("secret_provider_backend", "source_api_backend")
+    assert settings.local_backends() == (
+        "secret_provider_backend",
+        "operator_notifier_backend",
+        "source_api_backend",
+    )
 
 
 def test_database_url_requires_psycopg_driver() -> None:
@@ -44,11 +53,14 @@ def test_container_accepts_injected_backends_in_production() -> None:
         _env_file=None,  # type: ignore[call-arg]
         environment="production",
         secret_provider_backend="injected",
+        operator_notifier_backend="injected",
         source_api_backend="injected",
         naukri_base_url="https://partner.naukri.example/v1",
         linkedin_base_url="https://api.linkedin.example/v2",
     )
-    container = ApplicationContainer(settings=settings, secret_provider=StubSecrets())
+    container = ApplicationContainer(
+        settings=settings, secret_provider=StubSecrets(), operator_notifier=StubNotifier()
+    )
     assert isinstance(container.secrets, StubSecrets)
 
 
@@ -67,12 +79,15 @@ def test_injected_sources_refuse_fake_or_insecure_urls(url: str) -> None:
         _env_file=None,  # type: ignore[call-arg]
         environment="production",
         secret_provider_backend="injected",
+        operator_notifier_backend="injected",
         source_api_backend="injected",
         naukri_base_url=url,
         linkedin_base_url="https://api.linkedin.example/v2",
     )
     with pytest.raises(SourceConfigurationError):
-        ApplicationContainer(settings=settings, secret_provider=StubSecrets())
+        ApplicationContainer(
+            settings=settings, secret_provider=StubSecrets(), operator_notifier=StubNotifier()
+        )
 
 
 def test_injected_backend_without_adapter_fails_closed() -> None:
