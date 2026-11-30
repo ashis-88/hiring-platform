@@ -108,12 +108,12 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
     - **Property 10: Forwarding is at most once**
     - _Requirements: 10.3–10.5, 10.10_
 
-- [ ] 8. Wave 8: Local stack and end-to-end
+- [x] 8. Wave 8: Local stack and end-to-end
   - [x] 8.1 Add the local stack
     - `docker-compose.yml` with PostgreSQL, API, worker and Fake_Sources; seed script for a demo tenant, API keys and one open job with Naukri and LinkedIn queries; operator endpoints for quarantine, dead letters, provider enable and forwarding resume.
     - _Requirements: 13.1, 13.2_
   - [x]* 8.2 Write the end-to-end test against a local Outreach_Service
     - Happy path from a Fake_Sources Naukri profile to an Outreach_Service record; each negative scenario ends in the expected Application status; correlation ID traceable from raw record to forwarding attempt.
     - _Requirements: 3, 4, 9, 10, 13.4_
-  - [ ] 8.3 Final checkpoint
+  - [x] 8.3 Final checkpoint
     - Full gate green, README run guide and scenario catalogue complete, all task boxes ticked.

@@ -263,7 +263,7 @@ Outbox retry policy `retry-v1`: 5 attempts, base 30 s, factor 2, cap 15 min, ±2
 ### Security
 
 - API keys: `api_keys` table with SHA-256 digest, role (`recruiter`, `operator`, `admin`), tenant and revocation time; presented as `Authorization: Bearer`. The application role has no privileges on `api_keys`; it resolves a key only through the `SECURITY DEFINER` function `authenticate_api_key(digest)`, because the tenant is unknown until the key is resolved.
-- Database roles: migrations create a `hiring_app` group role without `BYPASSRLS`; the runtime login role is a member of it. `audit_events` grants `hiring_app` only `SELECT` and `INSERT`. Cross-tenant worker claims (Wave 5) go through `SECURITY DEFINER` functions.
+- Database roles: migrations create a `hiring_app` group role without `BYPASSRLS`; the runtime login role is a member of it. `audit_events` grants `hiring_app` only `SELECT` and `INSERT`. The worker iterates tenants and claims work inside each tenant's transaction, so row-level security applies to every worker query; no cross-tenant function is needed.
 - Webhook secrets and partner API keys come from `SecretProviderPort` by name; names are configuration, values are not.
 - Row-level security: every tenant table has `tenant_id`, `ENABLE` and `FORCE ROW LEVEL SECURITY`, and a policy on `current_setting('app.tenant_id')` set per transaction, matching the Outreach_Service.
 - Raw payloads are stored in `jsonb` and readable only by the `operator` role. Logs pass through a recursive redaction filter for emails, phones, base64 blobs and keys named `payload`, `content`, `resume`.
