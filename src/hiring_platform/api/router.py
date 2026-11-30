@@ -7,6 +7,7 @@ from hiring_platform.api.routes import (
     candidates,
     health,
     jobs,
+    operator,
     session,
     sourcing,
     webhooks,
@@ -20,3 +21,4 @@ api_router.include_router(sourcing.router)
 api_router.include_router(applications.router)
 api_router.include_router(webhooks.router)
 api_router.include_router(candidates.router)
+api_router.include_router(operator.router)

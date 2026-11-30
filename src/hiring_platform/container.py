@@ -20,6 +20,7 @@ from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS, SourcePro
 from hiring_platform.forwarding.client import HttpOutreachClient, OutreachClientPort
 from hiring_platform.forwarding.service import ForwardingService, queue_if_auto
 from hiring_platform.jobs.service import JobService
+from hiring_platform.operations.service import OperatorService
 from hiring_platform.persistence.api_keys import DatabaseApiKeyStore
 from hiring_platform.persistence.database import Database
 from hiring_platform.security.api_keys import ApiKeyAuthenticator, ApiKeyStorePort
@@ -56,6 +57,7 @@ class ApplicationContainer:
     storage: ObjectStoragePort = field(init=False)
     sourcing_queries: SourcingQueryService = field(init=False)
     forwarding: ForwardingService = field(init=False)
+    operations: OperatorService = field(init=False)
     outreach: OutreachClientPort = field(init=False)
     _outreach_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
 
@@ -90,6 +92,7 @@ class ApplicationContainer:
         )
         self.sourcing_queries = SourcingQueryService(self.database)
         self.forwarding = ForwardingService(self.database, self.applications)
+        self.operations = OperatorService(self.database, self.forwarding)
         if self.outreach_client is not None:
             self.outreach = self.outreach_client
         else:

@@ -109,7 +109,7 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
     - _Requirements: 10.3–10.5, 10.10_
 
 - [ ] 8. Wave 8: Local stack and end-to-end
-  - [ ] 8.1 Add the local stack
+  - [x] 8.1 Add the local stack
     - `docker-compose.yml` with PostgreSQL, API, worker and Fake_Sources; seed script for a demo tenant, API keys and one open job with Naukri and LinkedIn queries; operator endpoints for quarantine, dead letters, provider enable and forwarding resume.
     - _Requirements: 13.1, 13.2_
   - [ ]* 8.2 Write the end-to-end test against a local Outreach_Service

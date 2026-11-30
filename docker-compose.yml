@@ -1,11 +1,32 @@
-# Local dependencies. The API, worker and Fake_Sources services are added in Wave 8.
-# Port 5434 avoids the Outreach_Service (5432) and Interview Agent (5433) databases.
+# Local stack: PostgreSQL, migrations + seed, API, worker and Fake_Sources.
+#
+#   docker compose up --build
+#
+# The Outreach_Service runs separately (see README, "End-to-end with the Outreach Service"); the
+# worker reaches it at OUTREACH_BASE_URL, by default the host's port 8000.
+#
+# Every value below is a development value. Port 5434 avoids the Outreach_Service (5432) and
+# Interview Agent (5433) databases.
+
+x-platform-env: &platform-env
+  HIRING_PLATFORM_ENVIRONMENT: local
+  HIRING_PLATFORM_DATABASE_URL: postgresql+psycopg://hiring_app_login:dev-app-password@postgres:5432/hiring_platform
+  HIRING_PLATFORM_NAUKRI_BASE_URL: http://fake-sources:8300/naukri/v1
+  HIRING_PLATFORM_LINKEDIN_BASE_URL: http://fake-sources:8300/linkedin/v2
+  HIRING_PLATFORM_OUTREACH_BASE_URL: ${OUTREACH_BASE_URL:-http://host.docker.internal:8000/v1}
+  HIRING_PLATFORM_SECRET_NAUKRI_API_KEY: fake-naukri-key
+  HIRING_PLATFORM_SECRET_LINKEDIN_API_TOKEN: fake-linkedin-token
+  HIRING_PLATFORM_SECRET_OUTREACH_API_TOKEN: ${OUTREACH_API_TOKEN:-dev-outreach-upstream-token}
+  # Webhook secrets for the demo tenant 00000000-0000-4000-8000-000000000001.
+  HIRING_PLATFORM_SECRET_WEBHOOK_NAUKRI_00000000_0000_4000_8000_000000000001: fake-naukri-webhook-secret
+  HIRING_PLATFORM_SECRET_WEBHOOK_LINKEDIN_00000000_0000_4000_8000_000000000001: fake-linkedin-webhook-secret
+
 services:
   postgres:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: hiring_platform
-      POSTGRES_PASSWORD: change-me
+      POSTGRES_PASSWORD: dev-migrator-password
       POSTGRES_DB: hiring_platform
     ports:
       - "5434:5432"
@@ -15,7 +36,58 @@ services:
       test: ["CMD-SHELL", "pg_isready -U hiring_platform -d hiring_platform"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
+
+  migrate:
+    build: .
+    command: ["sh", "-c", "alembic upgrade head && hiring-platform-seed"]
+    environment:
+      HIRING_PLATFORM_ENVIRONMENT: local
+      HIRING_PLATFORM_MIGRATION_DATABASE_URL: postgresql+psycopg://hiring_platform:dev-migrator-password@postgres:5432/hiring_platform
+      HIRING_PLATFORM_APP_PASSWORD: dev-app-password
+      HIRING_PLATFORM_DEMO_RECRUITER_KEY: hp_demo-recruiter-key-change-me
+      HIRING_PLATFORM_DEMO_OPERATOR_KEY: hp_demo-operator-key-change-me
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  fake-sources:
+    build: .
+    command: ["fake-sources"]
+    environment:
+      FAKE_SOURCES_HOST: 0.0.0.0
+      FAKE_SOURCES_PUBLIC_BASE_URL: http://fake-sources:8300
+    ports:
+      - "8300:8300"
+
+  api:
+    build: .
+    command: ["hiring-platform-api"]
+    environment: *platform-env
+    ports:
+      - "8200:8200"
+    volumes:
+      - hiring_platform_objects:/data/objects
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    build: .
+    command: ["hiring-platform-worker"]
+    environment: *platform-env
+    volumes:
+      - hiring_platform_objects:/data/objects
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      fake-sources:
+        condition: service_started
 
 volumes:
   hiring_platform_pg:
+  hiring_platform_objects:
