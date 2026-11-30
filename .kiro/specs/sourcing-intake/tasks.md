@@ -57,7 +57,7 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
   - [x] 4.2 Implement the Naukri and LinkedIn adapters
     - Search, profile, resume download, `to_sourced_candidate` mapping, `parse_webhook`; Fake_Sources base URLs rejected in staging/production.
     - _Requirements: 2.4, 3.3, 3.4, 11.6_
-  - [ ] 4.3 Implement the raw store and webhook receiver
+  - [x] 4.3 Implement the raw store and webhook receiver
     - `POST /v1/sources/{provider}/webhooks`, raw records plus `process_raw_record` command in one transaction, duplicate-event handling, quarantine store.
     - _Requirements: 4.1–4.5, 2.4_
   - [ ]* 4.4 Write adapter contract tests

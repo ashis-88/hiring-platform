@@ -1,0 +1,147 @@
+"""Raw source records: every partner profile as received, before any interpretation.
+
+Pushed and pulled profiles both land here, each with a ``process_raw_record`` outbox command
+written in the same transaction, so one pipeline processes every profile whatever its route.
+"""
+
+import hashlib
+import json
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy import insert, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from hiring_platform.domain.enums import RawRecordStatus, ReceivedVia, SourceProvider
+from hiring_platform.persistence.models import JobProviderRef, RawSourceRecord, WebhookEvent
+from hiring_platform.sourcing.ports import WebhookBatch
+from hiring_platform.workers.outbox import CommandType, enqueue
+
+
+def payload_digest(payload: dict[str, Any]) -> str:
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class PushStoreResult:
+    duplicate: bool
+    record_ids: tuple[UUID, ...]
+
+
+async def _insert_record(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    provider: SourceProvider,
+    received_via: ReceivedVia,
+    payload: dict[str, Any],
+    source_profile_id: str | None,
+    correlation_id: UUID,
+    provider_event_id: str | None = None,
+    sourcing_run_id: UUID | None = None,
+    job_id: UUID | None = None,
+) -> UUID:
+    record_id = uuid4()
+    await session.execute(
+        insert(RawSourceRecord).values(
+            id=record_id,
+            tenant_id=tenant_id,
+            provider=provider.value,
+            received_via=received_via.value,
+            provider_event_id=provider_event_id,
+            source_profile_id=(source_profile_id or None) and source_profile_id[:255],
+            payload=payload,
+            payload_sha256=payload_digest(payload),
+            sourcing_run_id=sourcing_run_id,
+            job_id=job_id,
+            status=RawRecordStatus.RECEIVED.value,
+            correlation_id=correlation_id,
+        )
+    )
+    await enqueue(
+        session,
+        tenant_id=tenant_id,
+        command_type=CommandType.PROCESS_RAW_RECORD,
+        payload={"raw_record_id": str(record_id)},
+        idempotency_key=f"process_raw_record:{record_id}",
+        correlation_id=correlation_id,
+    )
+    return record_id
+
+
+async def store_push_batch(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    provider: SourceProvider,
+    batch: WebhookBatch,
+    correlation_id: UUID,
+) -> PushStoreResult:
+    inserted = await session.execute(
+        pg_insert(WebhookEvent)
+        .values(
+            tenant_id=tenant_id,
+            provider=provider.value,
+            provider_event_id=batch.event_id,
+            profile_count=len(batch.profiles),
+        )
+        .on_conflict_do_nothing(index_elements=["tenant_id", "provider", "provider_event_id"])
+        .returning(WebhookEvent.provider_event_id)
+    )
+    if inserted.scalar_one_or_none() is None:
+        return PushStoreResult(duplicate=True, record_ids=())
+
+    refs = {item.job_ref for item in batch.profiles if item.job_ref}
+    job_for_ref: dict[str, UUID] = {}
+    if refs:
+        rows = await session.execute(
+            select(JobProviderRef.external_job_ref, JobProviderRef.job_id).where(
+                JobProviderRef.provider == provider.value,
+                JobProviderRef.external_job_ref.in_(refs),
+            )
+        )
+        job_for_ref = {ref: job_id for ref, job_id in rows.all()}
+
+    record_ids = []
+    for item in batch.profiles:
+        record_ids.append(
+            await _insert_record(
+                session,
+                tenant_id=tenant_id,
+                provider=provider,
+                received_via=ReceivedVia.PUSH,
+                payload=item.payload,
+                source_profile_id=item.source_profile_id,
+                correlation_id=correlation_id,
+                provider_event_id=batch.event_id,
+                job_id=job_for_ref.get(item.job_ref) if item.job_ref else None,
+            )
+        )
+    return PushStoreResult(duplicate=False, record_ids=tuple(record_ids))
+
+
+async def store_pulled_profile(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    provider: SourceProvider,
+    payload: dict[str, Any],
+    source_profile_id: str | None,
+    sourcing_run_id: UUID,
+    job_id: UUID,
+    correlation_id: UUID,
+) -> UUID:
+    return await _insert_record(
+        session,
+        tenant_id=tenant_id,
+        provider=provider,
+        received_via=ReceivedVia.PULL,
+        payload=payload,
+        source_profile_id=source_profile_id,
+        correlation_id=correlation_id,
+        sourcing_run_id=sourcing_run_id,
+        job_id=job_id,
+    )
