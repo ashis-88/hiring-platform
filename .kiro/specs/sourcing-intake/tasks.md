@@ -74,7 +74,7 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
   - [x] 5.3 Implement CV fetch and storage
     - `ObjectStoragePort` with local filesystem adapter, content sniffing, size limit, checksum, current-CV selection, rejection reasons.
     - _Requirements: 7.1–7.5_
-  - [ ] 5.4 Implement the sourcing poller
+  - [x] 5.4 Implement the sourcing poller
     - Due-query selection, cursor persistence and resume, result cap, run records, manual run endpoint, provider disablement with audit.
     - _Requirements: 3.1–3.8_
   - [ ]* 5.5 Write ingestion property and integration tests

@@ -7,9 +7,14 @@ from uuid import UUID
 from hiring_platform.container import ApplicationContainer
 from hiring_platform.cv.service import FetchCVHandler
 from hiring_platform.ingestion.pipeline import ProcessRawRecordHandler
+from hiring_platform.sourcing.poller import SourcingPoller
 from hiring_platform.workers.notifier import NotifyOperatorHandler
 from hiring_platform.workers.outbox import CommandType, Outbox
 from hiring_platform.workers.supervisor import CommandHandler, PeriodicJob, Worker
+
+
+async def _poll(poller: SourcingPoller, only_tenants: frozenset[UUID] | None) -> None:
+    await poller.run_due(only_tenants)
 
 
 def build_worker(
@@ -34,6 +39,8 @@ def build_worker(
         ),
     }
     periodic: list[tuple[str, PeriodicJob]] = []
+    poller = SourcingPoller(container.db, container.sources)
+    periodic.append(("sourcing_poller", lambda: _poll(poller, only_tenants)))
     return Worker(
         outbox,
         handlers,

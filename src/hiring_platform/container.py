@@ -24,6 +24,7 @@ from hiring_platform.security.api_keys import ApiKeyAuthenticator, ApiKeyStorePo
 from hiring_platform.security.secrets import SecretProviderPort, require_secret_provider
 from hiring_platform.sourcing.factory import build_sources
 from hiring_platform.sourcing.ports import SourceProviderPort
+from hiring_platform.sourcing.queries import SourcingQueryService
 from hiring_platform.workers.notifier import LogOperatorNotifier, OperatorNotifierPort
 
 logger = logging.getLogger("hiring_platform.container")
@@ -50,6 +51,7 @@ class ApplicationContainer:
     candidates: CandidateService = field(init=False)
     notifier: OperatorNotifierPort = field(init=False)
     storage: ObjectStoragePort = field(init=False)
+    sourcing_queries: SourcingQueryService = field(init=False)
 
     def __post_init__(self) -> None:
         if self.settings.environment in PRODUCTION_LIKE_ENVIRONMENTS:
@@ -80,6 +82,7 @@ class ApplicationContainer:
         self.candidates = CandidateService(
             self.database, on_candidate_changed=self.applications.candidate_changed
         )
+        self.sourcing_queries = SourcingQueryService(self.database)
         if self.operator_notifier is not None:
             self.notifier = self.operator_notifier
         elif self.settings.operator_notifier_backend == "local":
