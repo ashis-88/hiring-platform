@@ -2,12 +2,21 @@
 
 from fastapi import APIRouter
 
-from hiring_platform.api.routes import candidates, health, jobs, session, sourcing, webhooks
+from hiring_platform.api.routes import (
+    applications,
+    candidates,
+    health,
+    jobs,
+    session,
+    sourcing,
+    webhooks,
+)
 
 api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(session.router)
 api_router.include_router(jobs.router)
 api_router.include_router(sourcing.router)
+api_router.include_router(applications.router)
 api_router.include_router(webhooks.router)
 api_router.include_router(candidates.router)

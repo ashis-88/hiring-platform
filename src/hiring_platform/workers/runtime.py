@@ -17,6 +17,14 @@ async def _poll(poller: SourcingPoller, only_tenants: frozenset[UUID] | None) ->
     await poller.run_due(only_tenants)
 
 
+async def _expire_slots(
+    container: ApplicationContainer, outbox: Outbox, only_tenants: frozenset[UUID] | None
+) -> None:
+    for tenant_id in await outbox.tenants():
+        if only_tenants is None or tenant_id in only_tenants:
+            await container.applications.expire_slots(tenant_id)
+
+
 def build_worker(
     container: ApplicationContainer,
     *,
@@ -41,6 +49,7 @@ def build_worker(
     periodic: list[tuple[str, PeriodicJob]] = []
     poller = SourcingPoller(container.db, container.sources)
     periodic.append(("sourcing_poller", lambda: _poll(poller, only_tenants)))
+    periodic.append(("slot_expiry", lambda: _expire_slots(container, outbox, only_tenants)))
     return Worker(
         outbox,
         handlers,

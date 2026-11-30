@@ -85,10 +85,10 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
     - _Requirements: 2.4, 6.3–6.5_
 
 - [ ] 6. Wave 6: Applications
-  - [ ] 6.1 Implement the Match_Filter and overrides
+  - [x] 6.1 Implement the Match_Filter and overrides
     - Pure evaluator with per-rule results, `excluded` status, override endpoint with mandatory reason, re-evaluation on Candidate or Match_Filter change.
     - _Requirements: 8.1–8.5_
-  - [ ] 6.2 Implement the Readiness_Check and Profile_Snapshot_CV
+  - [x] 6.2 Implement the Readiness_Check and Profile_Snapshot_CV
     - Missing-item list, `incomplete`/`ready` transitions, re-run on data change, snapshot renderer, application listing endpoint.
     - _Requirements: 9.1–9.4, 13.3_
   - [ ]* 6.3 Write application property tests

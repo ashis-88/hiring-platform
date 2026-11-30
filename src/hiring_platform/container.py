@@ -77,8 +77,8 @@ class ApplicationContainer:
         self.sources = self.source_adapters or build_sources(
             self.settings, self.secret_provider, self.http_client
         )
-        self.applications = ApplicationService()
-        self.jobs = JobService(self.database)
+        self.applications = ApplicationService(self.database)
+        self.jobs = JobService(self.database, change_listeners=[self.applications.job_changed])
         self.candidates = CandidateService(
             self.database, on_candidate_changed=self.applications.candidate_changed
         )
