@@ -1,0 +1,85 @@
+"""Dependency container.
+
+Builds every service once per process. In staging and production it refuses to start while any
+backend is ``local``: a misconfigured deployment fails at boot, not on the first request that
+needs a real adapter.
+"""
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+
+from hiring_platform.config import Settings
+from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS
+from hiring_platform.persistence.api_keys import DatabaseApiKeyStore
+from hiring_platform.persistence.database import Database
+from hiring_platform.security.api_keys import ApiKeyAuthenticator, ApiKeyStorePort
+from hiring_platform.security.secrets import SecretProviderPort, require_secret_provider
+
+logger = logging.getLogger("hiring_platform.container")
+
+
+class ContainerConfigurationError(RuntimeError):
+    """The configuration is not allowed in this environment."""
+
+
+@dataclass
+class ApplicationContainer:
+    settings: Settings
+    database: Database | None = None
+    secret_provider: SecretProviderPort | None = None
+    api_key_store: ApiKeyStorePort | None = None
+    authenticator: ApiKeyAuthenticator = field(init=False)
+
+    def __post_init__(self) -> None:
+        if self.settings.environment in PRODUCTION_LIKE_ENVIRONMENTS:
+            local = self.settings.local_backends()
+            if local:
+                raise ContainerConfigurationError(
+                    "local-only backends are forbidden in "
+                    f"{self.settings.environment}: {', '.join(local)}"
+                )
+        self.database = self.database or Database(self.settings)
+        self.secret_provider = require_secret_provider(
+            self.secret_provider,
+            backend=self.settings.secret_provider_backend,
+            environment=self.settings.environment,
+        )
+        self.authenticator = ApiKeyAuthenticator(
+            self.api_key_store or DatabaseApiKeyStore(self.database)
+        )
+
+    @property
+    def db(self) -> Database:
+        assert self.database is not None  # set in __post_init__
+        return self.database
+
+    @property
+    def secrets(self) -> SecretProviderPort:
+        assert self.secret_provider is not None  # set in __post_init__
+        return self.secret_provider
+
+    async def readiness_probe(self) -> dict[str, str]:
+        """Check every dependency. Values are ``ok`` or a short failure label, never an error
+        message, because the endpoint is unauthenticated."""
+
+        checks: dict[str, str] = {}
+        try:
+            async with asyncio.timeout(self.settings.readiness_timeout_seconds):
+                await self.db.probe()
+            checks["database"] = "ok"
+        except Exception as exc:  # noqa: BLE001 - every failure is reported as unavailable
+            logger.warning(
+                "readiness_database_failed", extra={"exception_type": type(exc).__name__}
+            )
+            checks["database"] = "unavailable"
+        try:
+            self.secrets.probe()
+            checks["secret_provider"] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("readiness_secrets_failed", extra={"exception_type": type(exc).__name__})
+            checks["secret_provider"] = "unavailable"
+        return checks
+
+    async def close(self) -> None:
+        await self.db.dispose()
