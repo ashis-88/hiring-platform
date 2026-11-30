@@ -23,6 +23,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Fake_Sources only: synthetic partner data and resume rendering. Not installed for the platform.
+fake = [
+  "faker>=30,<40",
+  "fpdf2>=2.8,<3",
+  "python-docx>=1.1,<2",
+]
 dev = [
   "hypothesis>=6.127,<7",
   "mypy>=1.14,<2",
@@ -33,9 +39,10 @@ dev = [
 
 [project.scripts]
 hiring-platform-api = "hiring_platform.main:run"
+fake-sources = "fake_sources.main:run"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/hiring_platform"]
+packages = ["src/hiring_platform", "src/fake_sources"]
 
 [tool.pytest.ini_options]
 addopts = "-ra --strict-config --strict-markers"
@@ -56,12 +63,12 @@ src = ["src", "tests"]
 select = ["E", "F", "I", "UP", "B", "ASYNC", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["hiring_platform"]
+known-first-party = ["hiring_platform", "fake_sources"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["hiring_platform"]
+packages = ["hiring_platform", "fake_sources"]
 plugins = ["pydantic.mypy"]
 
 [tool.pydantic-mypy]
