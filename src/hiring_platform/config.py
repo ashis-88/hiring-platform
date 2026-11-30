@@ -42,6 +42,8 @@ class Settings(BaseSettings):
 
     secret_provider_backend: Backend = "local"
     operator_notifier_backend: Backend = "local"
+    object_storage_backend: Backend = "local"
+    object_storage_path: str = "var/objects"
 
     worker_interval_seconds: float = Field(default=5.0, gt=0, le=3600)
     worker_lease_seconds: int = Field(default=120, ge=10, le=3600)

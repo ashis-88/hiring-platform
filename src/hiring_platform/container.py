@@ -8,12 +8,14 @@ needs a real adapter.
 import asyncio
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import httpx
 
 from hiring_platform.applications.service import ApplicationService
 from hiring_platform.candidates.service import CandidateService
 from hiring_platform.config import Settings
+from hiring_platform.cv.storage import LocalFilesystemObjectStorage, ObjectStoragePort
 from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS, SourceProvider
 from hiring_platform.jobs.service import JobService
 from hiring_platform.persistence.api_keys import DatabaseApiKeyStore
@@ -40,12 +42,14 @@ class ApplicationContainer:
     source_adapters: dict[SourceProvider, SourceProviderPort] | None = None
     http_client: httpx.AsyncClient | None = None
     operator_notifier: OperatorNotifierPort | None = None
+    object_storage: ObjectStoragePort | None = None
     authenticator: ApiKeyAuthenticator = field(init=False)
     jobs: JobService = field(init=False)
     sources: dict[SourceProvider, SourceProviderPort] = field(init=False)
     applications: ApplicationService = field(init=False)
     candidates: CandidateService = field(init=False)
     notifier: OperatorNotifierPort = field(init=False)
+    storage: ObjectStoragePort = field(init=False)
 
     def __post_init__(self) -> None:
         if self.settings.environment in PRODUCTION_LIKE_ENVIRONMENTS:
@@ -76,14 +80,22 @@ class ApplicationContainer:
         self.candidates = CandidateService(
             self.database, on_candidate_changed=self.applications.candidate_changed
         )
-        if self.settings.operator_notifier_backend == "local":
+        if self.operator_notifier is not None:
+            self.notifier = self.operator_notifier
+        elif self.settings.operator_notifier_backend == "local":
             self.notifier = LogOperatorNotifier(environment=self.settings.environment)
-        elif self.operator_notifier is None:
+        else:
             raise ContainerConfigurationError(
                 "operator_notifier_backend is injected but none given"
             )
+        if self.object_storage is not None:
+            self.storage = self.object_storage
+        elif self.settings.object_storage_backend == "local":
+            self.storage = LocalFilesystemObjectStorage(
+                Path(self.settings.object_storage_path), environment=self.settings.environment
+            )
         else:
-            self.notifier = self.operator_notifier
+            raise ContainerConfigurationError("object_storage_backend is injected but none given")
 
     @property
     def db(self) -> Database:
@@ -115,6 +127,12 @@ class ApplicationContainer:
         except Exception as exc:  # noqa: BLE001
             logger.warning("readiness_secrets_failed", extra={"exception_type": type(exc).__name__})
             checks["secret_provider"] = "unavailable"
+        try:
+            self.storage.probe()
+            checks["object_storage"] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("readiness_storage_failed", extra={"exception_type": type(exc).__name__})
+            checks["object_storage"] = "unavailable"
         return checks
 
     async def close(self) -> None:

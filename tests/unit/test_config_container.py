@@ -3,6 +3,7 @@ from pydantic import ValidationError
 
 from hiring_platform.config import Settings
 from hiring_platform.container import ApplicationContainer, ContainerConfigurationError
+from hiring_platform.cv.storage import InMemoryObjectStorage
 from hiring_platform.security.secrets import (
     EnvironmentSecretProvider,
     SecretConfigurationError,
@@ -30,6 +31,7 @@ def test_defaults_are_local() -> None:
     assert settings.local_backends() == (
         "secret_provider_backend",
         "operator_notifier_backend",
+        "object_storage_backend",
         "source_api_backend",
     )
 
@@ -54,12 +56,16 @@ def test_container_accepts_injected_backends_in_production() -> None:
         environment="production",
         secret_provider_backend="injected",
         operator_notifier_backend="injected",
+        object_storage_backend="injected",
         source_api_backend="injected",
         naukri_base_url="https://partner.naukri.example/v1",
         linkedin_base_url="https://api.linkedin.example/v2",
     )
     container = ApplicationContainer(
-        settings=settings, secret_provider=StubSecrets(), operator_notifier=StubNotifier()
+        settings=settings,
+        secret_provider=StubSecrets(),
+        operator_notifier=StubNotifier(),
+        object_storage=InMemoryObjectStorage(),
     )
     assert isinstance(container.secrets, StubSecrets)
 
@@ -80,13 +86,17 @@ def test_injected_sources_refuse_fake_or_insecure_urls(url: str) -> None:
         environment="production",
         secret_provider_backend="injected",
         operator_notifier_backend="injected",
+        object_storage_backend="injected",
         source_api_backend="injected",
         naukri_base_url=url,
         linkedin_base_url="https://api.linkedin.example/v2",
     )
     with pytest.raises(SourceConfigurationError):
         ApplicationContainer(
-            settings=settings, secret_provider=StubSecrets(), operator_notifier=StubNotifier()
+            settings=settings,
+            secret_provider=StubSecrets(),
+            operator_notifier=StubNotifier(),
+            object_storage=InMemoryObjectStorage(),
         )
 
 

@@ -71,7 +71,7 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
   - [x] 5.2 Implement the ingestion pipeline and de-duplication
     - Raw record → Sourced_Candidate → normalize → resolve → merge with provenance → duplicate flags → Application creation for pull runs and mapped push jobs; duplicate-flag review endpoints.
     - _Requirements: 2.4, 3.8, 4.6, 4.7, 5.6, 6.1–6.6_
-  - [ ] 5.3 Implement CV fetch and storage
+  - [x] 5.3 Implement CV fetch and storage
     - `ObjectStoragePort` with local filesystem adapter, content sniffing, size limit, checksum, current-CV selection, rejection reasons.
     - _Requirements: 7.1–7.5_
   - [ ] 5.4 Implement the sourcing poller

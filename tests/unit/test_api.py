@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from hiring_platform.app import create_app
 from hiring_platform.config import Settings
 from hiring_platform.container import ApplicationContainer
+from hiring_platform.cv.storage import InMemoryObjectStorage
 from hiring_platform.domain.enums import Role
 from hiring_platform.persistence.database import Database
 from hiring_platform.security.api_keys import InMemoryApiKeyStore, generate_api_key
@@ -39,7 +40,10 @@ def keys() -> InMemoryApiKeyStore:
 def build_client(keys: InMemoryApiKeyStore, database_class: type[Database]) -> TestClient:
     settings = Settings(_env_file=None, readiness_timeout_seconds=0.2)  # type: ignore[call-arg]
     container = ApplicationContainer(
-        settings=settings, database=database_class(settings), api_key_store=keys
+        settings=settings,
+        database=database_class(settings),
+        api_key_store=keys,
+        object_storage=InMemoryObjectStorage(),
     )
     return TestClient(create_app(container=container))
 
@@ -66,7 +70,11 @@ def test_live(client: TestClient) -> None:
 def test_ready_reports_ok(client: TestClient) -> None:
     response = client.get("/v1/health/ready")
     assert response.status_code == 200
-    assert response.json()["checks"] == {"database": "ok", "secret_provider": "ok"}
+    assert response.json()["checks"] == {
+        "database": "ok",
+        "secret_provider": "ok",
+        "object_storage": "ok",
+    }
 
 
 def test_ready_reports_unavailable_without_detail(keys: InMemoryApiKeyStore) -> None:
@@ -75,7 +83,7 @@ def test_ready_reports_unavailable_without_detail(keys: InMemoryApiKeyStore) -> 
     assert response.status_code == 503
     assert response.json() == {
         "status": "unavailable",
-        "checks": {"database": "unavailable", "secret_provider": "ok"},
+        "checks": {"database": "unavailable", "secret_provider": "ok", "object_storage": "ok"},
     }
 
 

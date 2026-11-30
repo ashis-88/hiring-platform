@@ -9,6 +9,7 @@ from sqlalchemy import text
 from hiring_platform.app import create_app
 from hiring_platform.config import Settings
 from hiring_platform.container import ApplicationContainer
+from hiring_platform.cv.storage import InMemoryObjectStorage
 from hiring_platform.domain.enums import Role
 from hiring_platform.persistence.api_keys import issue_api_key
 from hiring_platform.persistence.database import Database
@@ -63,6 +64,7 @@ def container_factory(app_db: Database) -> Callable[..., ApplicationContainer]:
             _env_file=None,  # type: ignore[call-arg]
             environment="test",
         )
+        overrides.setdefault("object_storage", InMemoryObjectStorage())
         return ApplicationContainer(settings=settings, database=app_db, **overrides)
 
     return build
@@ -101,3 +103,6 @@ async def tenant_client(
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         yield TenantClient(client, tenant, keys)
+
+
+from tests.integration.world import world  # noqa: E402, F401 - shared fixture
