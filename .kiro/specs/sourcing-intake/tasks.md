@@ -51,7 +51,7 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
     - _Requirements: 11.2–11.4_
 
 - [ ] 4. Wave 4: Source adapters and intake paths
-  - [ ] 4.1 Implement the source adapter port and HTTP client
+  - [x] 4.1 Implement the source adapter port and HTTP client
     - `SourceProviderPort`, shared httpx client with timeouts, backoff, jitter and `Retry-After`; `ProviderAuthError` handling.
     - _Requirements: 3.5, 3.6_
   - [ ] 4.2 Implement the Naukri and LinkedIn adapters
