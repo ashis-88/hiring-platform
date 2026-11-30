@@ -178,10 +178,24 @@ async def _flag(
     reason: str,
     details: dict[str, Any],
 ) -> UUID | None:
+    """Open a flag for the pair unless one is already open. Callers hold the tenant ingestion
+    lock, so check-then-insert cannot race; the partial unique index backs it up."""
+
+    low, high = sorted((first, second))
+    existing = await session.scalar(
+        select(CandidateDuplicateFlag.id).where(
+            CandidateDuplicateFlag.status == DuplicateFlagStatus.OPEN.value,
+            func.least(CandidateDuplicateFlag.candidate_a, CandidateDuplicateFlag.candidate_b)
+            == low,
+            func.greatest(CandidateDuplicateFlag.candidate_a, CandidateDuplicateFlag.candidate_b)
+            == high,
+        )
+    )
+    if existing is not None:
+        return None
     flag_id = uuid4()
-    result = await session.execute(
-        pg_insert(CandidateDuplicateFlag)
-        .values(
+    await session.execute(
+        insert(CandidateDuplicateFlag).values(
             id=flag_id,
             tenant_id=tenant_id,
             candidate_a=first,
@@ -190,19 +204,8 @@ async def _flag(
             details=details,
             status=DuplicateFlagStatus.OPEN.value,
         )
-        .on_conflict_do_nothing(
-            index_elements=[
-                CandidateDuplicateFlag.tenant_id,
-                func.least(CandidateDuplicateFlag.candidate_a, CandidateDuplicateFlag.candidate_b),
-                func.greatest(
-                    CandidateDuplicateFlag.candidate_a, CandidateDuplicateFlag.candidate_b
-                ),
-            ],
-            index_where=CandidateDuplicateFlag.status == DuplicateFlagStatus.OPEN.value,
-        )
-        .returning(CandidateDuplicateFlag.id)
     )
-    return result.scalar_one_or_none()
+    return flag_id
 
 
 async def ingest_candidate(

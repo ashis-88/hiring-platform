@@ -64,7 +64,7 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
     - Run both adapters against the Fake_Sources ASGI app: paging, resume download, 429 and 5xx retry, 401 disablement, malformed payload quarantine.
     - _Requirements: 3.3–3.6, 2.4_
 
-- [ ] 5. Wave 5: Ingestion
+- [x] 5. Wave 5: Ingestion
   - [x] 5.1 Implement the outbox and worker supervisor
     - Leased `SKIP LOCKED` claims, fenced completion, `retry-v1`, dead letters, `hiring-platform-worker` entry point running the poller, outbox and slot-expiry loops.
     - _Requirements: 3.2, 10.8_
@@ -77,7 +77,7 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
   - [x] 5.4 Implement the sourcing poller
     - Due-query selection, cursor persistence and resume, result cap, run records, manual run endpoint, provider disablement with audit.
     - _Requirements: 3.1–3.8_
-  - [ ]* 5.5 Write ingestion property and integration tests
+  - [x]* 5.5 Write ingestion property and integration tests
     - **Property 4: De-duplication never merges on conflicting keys**
     - **Property 5: One Application per Candidate and job**
     - **Property 6: Merge is deterministic**

@@ -25,6 +25,19 @@ def payload_digest(payload: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def strip_nul(value: Any) -> Any:
+    """PostgreSQL ``jsonb`` cannot hold U+0000. Partner payloads are untrusted, so NUL characters
+    are removed from every key and string before storage rather than failing the whole batch."""
+
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, dict):
+        return {strip_nul(k): strip_nul(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [strip_nul(item) for item in value]
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class PushStoreResult:
     duplicate: bool
@@ -45,6 +58,11 @@ async def _insert_record(
     job_id: UUID | None = None,
 ) -> UUID:
     record_id = uuid4()
+    payload = strip_nul(payload)
+    if not isinstance(source_profile_id, str) or not source_profile_id.strip():
+        source_profile_id = None
+    else:
+        source_profile_id = strip_nul(source_profile_id)[:255]
     await session.execute(
         insert(RawSourceRecord).values(
             id=record_id,
@@ -52,7 +70,7 @@ async def _insert_record(
             provider=provider.value,
             received_via=received_via.value,
             provider_event_id=provider_event_id,
-            source_profile_id=(source_profile_id or None) and source_profile_id[:255],
+            source_profile_id=source_profile_id,
             payload=payload,
             payload_sha256=payload_digest(payload),
             sourcing_run_id=sourcing_run_id,
@@ -80,12 +98,13 @@ async def store_push_batch(
     batch: WebhookBatch,
     correlation_id: UUID,
 ) -> PushStoreResult:
+    event_id = strip_nul(batch.event_id)
     inserted = await session.execute(
         pg_insert(WebhookEvent)
         .values(
             tenant_id=tenant_id,
             provider=provider.value,
-            provider_event_id=batch.event_id,
+            provider_event_id=event_id,
             profile_count=len(batch.profiles),
         )
         .on_conflict_do_nothing(index_elements=["tenant_id", "provider", "provider_event_id"])
@@ -94,7 +113,7 @@ async def store_push_batch(
     if inserted.scalar_one_or_none() is None:
         return PushStoreResult(duplicate=True, record_ids=())
 
-    refs = {item.job_ref for item in batch.profiles if item.job_ref}
+    refs = {strip_nul(item.job_ref) for item in batch.profiles if item.job_ref}
     job_for_ref: dict[str, UUID] = {}
     if refs:
         rows = await session.execute(
@@ -116,8 +135,8 @@ async def store_push_batch(
                 payload=item.payload,
                 source_profile_id=item.source_profile_id,
                 correlation_id=correlation_id,
-                provider_event_id=batch.event_id,
-                job_id=job_for_ref.get(item.job_ref) if item.job_ref else None,
+                provider_event_id=event_id,
+                job_id=job_for_ref.get(strip_nul(item.job_ref)) if item.job_ref else None,
             )
         )
     return PushStoreResult(duplicate=False, record_ids=tuple(record_ids))
