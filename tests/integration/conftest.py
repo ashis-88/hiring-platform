@@ -2,10 +2,15 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from sqlalchemy import text
 
+from hiring_platform.app import create_app
 from hiring_platform.config import Settings
+from hiring_platform.container import ApplicationContainer
+from hiring_platform.domain.enums import Role
+from hiring_platform.persistence.api_keys import issue_api_key
 from hiring_platform.persistence.database import Database
 from tests.conftest import PostgresUrls
 
@@ -49,3 +54,50 @@ def make_tenant(admin_db: Database) -> TenantFactory:
         return tenant_id
 
     return create
+
+
+@pytest.fixture
+def container_factory(app_db: Database) -> Callable[..., ApplicationContainer]:
+    def build(**overrides: Any) -> ApplicationContainer:
+        settings = overrides.pop("settings", None) or Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            environment="test",
+        )
+        return ApplicationContainer(settings=settings, database=app_db, **overrides)
+
+    return build
+
+
+class TenantClient:
+    """An HTTP client bound to one tenant, with one API key per role."""
+
+    def __init__(self, client: httpx.AsyncClient, tenant_id: UUID, keys: dict[Role, str]) -> None:
+        self.http = client
+        self.tenant_id = tenant_id
+        self.keys = keys
+
+    def headers(self, role: Role = Role.RECRUITER, **extra: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.keys[role]}", **extra}
+
+    async def request(
+        self, method: str, url: str, *, role: Role = Role.RECRUITER, **kwargs: Any
+    ) -> httpx.Response:
+        headers = {**self.headers(role), **kwargs.pop("headers", {})}
+        return await self.http.request(method, url, headers=headers, **kwargs)
+
+
+@pytest.fixture
+async def tenant_client(
+    admin_db: Database,
+    make_tenant: TenantFactory,
+    container_factory: Callable[..., ApplicationContainer],
+) -> AsyncIterator[TenantClient]:
+    tenant = await make_tenant()
+    keys: dict[Role, str] = {}
+    async with admin_db.session() as session:
+        for role in Role:
+            _, keys[role] = await issue_api_key(session, tenant_id=tenant, role=role, label="t")
+    app = create_app(container=container_factory())
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield TenantClient(client, tenant, keys)

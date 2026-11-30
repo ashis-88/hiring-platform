@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 from hiring_platform.config import Settings
 from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS
+from hiring_platform.jobs.service import JobService
 from hiring_platform.persistence.api_keys import DatabaseApiKeyStore
 from hiring_platform.persistence.database import Database
 from hiring_platform.security.api_keys import ApiKeyAuthenticator, ApiKeyStorePort
@@ -30,6 +31,7 @@ class ApplicationContainer:
     secret_provider: SecretProviderPort | None = None
     api_key_store: ApiKeyStorePort | None = None
     authenticator: ApiKeyAuthenticator = field(init=False)
+    jobs: JobService = field(init=False)
 
     def __post_init__(self) -> None:
         if self.settings.environment in PRODUCTION_LIKE_ENVIRONMENTS:
@@ -48,6 +50,7 @@ class ApplicationContainer:
         self.authenticator = ApiKeyAuthenticator(
             self.api_key_store or DatabaseApiKeyStore(self.database)
         )
+        self.jobs = JobService(self.database)
 
     @property
     def db(self) -> Database:

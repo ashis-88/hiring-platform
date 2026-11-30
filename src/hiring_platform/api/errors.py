@@ -5,7 +5,6 @@ and optional field ``errors``. Unexpected exceptions never leak their message.
 """
 
 import logging
-from collections.abc import Sequence
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
@@ -13,6 +12,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from hiring_platform.errors import DomainError
 
 logger = logging.getLogger("hiring_platform.api")
 
@@ -33,28 +34,6 @@ class ApiErrorEnvelope(BaseModel):
     correlation_id: UUID
     retryable: bool
     errors: tuple[ErrorDetail, ...] | None = None
-
-
-class DomainError(Exception):
-    """An expected failure that is safe to show to the caller."""
-
-    def __init__(
-        self,
-        *,
-        code: str,
-        message: str,
-        status_code: int,
-        retryable: bool = False,
-        errors: Sequence[ErrorDetail] | None = None,
-        headers: dict[str, str] | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status_code = status_code
-        self.retryable = retryable
-        self.errors = tuple(errors) if errors else None
-        self.headers = headers
 
 
 def unauthenticated() -> DomainError:
@@ -95,7 +74,11 @@ async def handle_domain_error(request: Request, exc: DomainError) -> JSONRespons
             message=exc.message,
             correlation_id=correlation_id_of(request),
             retryable=exc.retryable,
-            errors=exc.errors,
+            errors=tuple(
+                ErrorDetail(location=e.location, code=e.code, message=e.message) for e in exc.errors
+            )
+            if exc.errors
+            else None,
         ),
         exc.headers,
     )

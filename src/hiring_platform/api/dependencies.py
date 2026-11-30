@@ -6,11 +6,13 @@ request body or query string.
 
 from collections.abc import Awaitable, Callable
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends, Request
 
-from hiring_platform.api.errors import forbidden, unauthenticated
+from hiring_platform.api.errors import correlation_id_of, forbidden, unauthenticated
 from hiring_platform.container import ApplicationContainer
+from hiring_platform.domain.actor import Actor
 from hiring_platform.domain.enums import Role
 from hiring_platform.security.api_keys import Principal
 
@@ -56,3 +58,28 @@ def require_role(*roles: Role) -> Callable[..., Awaitable[Principal]]:
 
 RecruiterPrincipal = Annotated[Principal, Depends(require_role(Role.RECRUITER))]
 OperatorPrincipal = Annotated[Principal, Depends(require_role(Role.OPERATOR))]
+
+
+def get_correlation_id(request: Request) -> UUID:
+    return correlation_id_of(request)
+
+
+CorrelationId = Annotated[UUID, Depends(get_correlation_id)]
+
+
+def _actor_for(*roles: Role) -> Callable[..., Awaitable[Actor]]:
+    guard = require_role(*roles)
+
+    async def dependency(
+        principal: Annotated[Principal, Depends(guard)], correlation_id: CorrelationId
+    ) -> Actor:
+        return Actor(
+            tenant_id=principal.tenant_id, label=principal.actor, correlation_id=correlation_id
+        )
+
+    return dependency
+
+
+RecruiterActor = Annotated[Actor, Depends(_actor_for(Role.RECRUITER))]
+OperatorActor = Annotated[Actor, Depends(_actor_for(Role.OPERATOR))]
+StaffActor = Annotated[Actor, Depends(_actor_for(Role.RECRUITER, Role.OPERATOR))]
