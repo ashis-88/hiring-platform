@@ -38,14 +38,14 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
     - **Property 3: Phone normalization agrees with E.164**
     - _Requirements: 5.2, 5.3, 5.5_
 
-- [ ] 3. Wave 3: Fake Sources
+- [x] 3. Wave 3: Fake Sources
   - [x] 3.1 Build the Fake_Sources data generator and pull APIs
     - Seeded `en_IN` generator, Naukri-style and LinkedIn-style shapes, search with cursor paging, profile and resume endpoints with API-key auth, PDF/DOCX/text resume rendering, `/admin/reset`.
     - _Requirements: 11.1, 11.2_
   - [x] 3.2 Add scenarios, push and fault injection
     - Named scenarios from Requirement 11.3, `/admin/push` with signed webhooks, `/admin/faults` for error rate, latency, 429 bursts and `Retry-After`.
     - _Requirements: 11.3–11.5_
-  - [ ]* 3.3 Write Fake_Sources tests
+  - [x]* 3.3 Write Fake_Sources tests
     - **Property 13: Fake data is deterministic**
     - Each scenario produces the documented defect; pushed webhooks verify with the shared secret.
     - _Requirements: 11.2–11.4_
