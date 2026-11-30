@@ -56,6 +56,7 @@ asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 markers = [
   "integration: requires Docker (a disposable PostgreSQL 16 container) or TEST_DATABASE_URL",
+  "e2e: also requires the Outreach_Service checkout next to this repo with its .venv",
 ]
 
 [tool.ruff]
