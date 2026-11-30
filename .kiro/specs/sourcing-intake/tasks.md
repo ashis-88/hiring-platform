@@ -29,7 +29,7 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
   - [x] 2.1 Implement Job_Opening management
     - Job CRUD with optimistic versions, skills and slots, Match_Filter settings, Forwarding_Mode, daily cap, Profile_Snapshot_CV flag, provider job references, open/close transitions with validation, audit events.
     - _Requirements: 1.1–1.8, 4.6_
-  - [ ] 2.2 Define `sourced-candidate-v1` and normalization
+  - [x] 2.2 Define `sourced-candidate-v1` and normalization
     - Contract model with `extra="forbid"`; email, E.164 phone, experience parser, `skills-aliases-v1` alias table, field provenance structure.
     - _Requirements: 2.1–2.3, 5.1–5.6_
   - [ ]* 2.3 Write normalization property tests
