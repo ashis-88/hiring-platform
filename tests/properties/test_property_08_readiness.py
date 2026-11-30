@@ -23,6 +23,7 @@ facts = st.builds(
     snapshot_cv_allowed=st.booleans(),
     job_status=st.sampled_from(list(JobStatus)),
     future_slots=st.integers(0, 3),
+    required_skills=st.integers(0, 2),
 )
 
 
@@ -36,6 +37,7 @@ def test_missing_items_correspond_exactly_to_absent_facts(f: ReadinessFacts) -> 
         Missing.CV: not f.has_current_cv and not f.snapshot_cv_allowed,
         Missing.JOB_NOT_OPEN: f.job_status is not JobStatus.OPEN,
         Missing.FUTURE_SLOT: f.future_slots == 0,
+        Missing.JOB_REQUIRED_SKILLS: f.required_skills == 0,
     }
     result = missing_items(f)
     assert len(result) == len(set(result))
