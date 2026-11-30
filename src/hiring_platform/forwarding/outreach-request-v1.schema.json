@@ -1,0 +1,313 @@
+{
+  "$comment": "Generated from candidate_outreach.intake.contract.OutreachRequestV1 at commit f252be9735fc3b579f312b35447a8d03ee8f557c. Do not edit by hand; run scripts/refresh_outreach_schema.py.",
+  "$defs": {
+    "AllowedSlotInput": {
+      "additionalProperties": false,
+      "description": "One upstream-provided interview slot (requirement 1.4).\n\n``local_start`` is a local wall-clock representation and ``timezone_name`` is the IANA\nidentifier that resolves it; the pair is normalized to a UTC instant by the policy pass.",
+      "properties": {
+        "duration_minutes": {
+          "exclusiveMinimum": 0,
+          "maximum": 1440,
+          "title": "Duration Minutes",
+          "type": "integer"
+        },
+        "local_start": {
+          "$ref": "#/$defs/LocalDateTimeText"
+        },
+        "timezone_name": {
+          "$ref": "#/$defs/TimezoneName"
+        }
+      },
+      "required": [
+        "local_start",
+        "timezone_name",
+        "duration_minutes"
+      ],
+      "title": "AllowedSlotInput",
+      "type": "object"
+    },
+    "Base64Content": {
+      "maxLength": 13981016,
+      "minLength": 4,
+      "type": "string"
+    },
+    "CVDocument": {
+      "additionalProperties": false,
+      "description": "The candidate CV as source evidence, carried inline as base64 with its checksum.",
+      "properties": {
+        "content_base64": {
+          "$ref": "#/$defs/Base64Content"
+        },
+        "filename": {
+          "$ref": "#/$defs/ShortText"
+        },
+        "media_type": {
+          "$ref": "#/$defs/CVMediaType"
+        },
+        "sha256_checksum": {
+          "$ref": "#/$defs/Sha256Hex"
+        }
+      },
+      "required": [
+        "filename",
+        "media_type",
+        "content_base64",
+        "sha256_checksum"
+      ],
+      "title": "CVDocument",
+      "type": "object"
+    },
+    "CVMediaType": {
+      "description": "Closed set of CV media types the service accepts as source evidence.",
+      "enum": [
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "text/plain"
+      ],
+      "title": "CVMediaType",
+      "type": "string"
+    },
+    "CandidateData": {
+      "additionalProperties": false,
+      "description": "Candidate identity, contact, location, and experience supplied by the upstream system.",
+      "properties": {
+        "claimed_skills": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ShortText"
+          },
+          "maxItems": 100,
+          "title": "Claimed Skills",
+          "type": "array"
+        },
+        "email": {
+          "$ref": "#/$defs/EmailAddress"
+        },
+        "full_name": {
+          "$ref": "#/$defs/ShortText"
+        },
+        "location": {
+          "$ref": "#/$defs/ShortText"
+        },
+        "phone": {
+          "$ref": "#/$defs/PhoneNumber"
+        },
+        "total_experience_years": {
+          "maximum": 70,
+          "minimum": 0,
+          "title": "Total Experience Years",
+          "type": "number"
+        }
+      },
+      "required": [
+        "full_name",
+        "email",
+        "phone",
+        "location",
+        "total_experience_years"
+      ],
+      "title": "CandidateData",
+      "type": "object"
+    },
+    "CompleteJobDescription": {
+      "additionalProperties": false,
+      "description": "The complete job description supplied by the upstream system.",
+      "properties": {
+        "full_text": {
+          "$ref": "#/$defs/LongText"
+        },
+        "title": {
+          "$ref": "#/$defs/ShortText"
+        }
+      },
+      "required": [
+        "title",
+        "full_text"
+      ],
+      "title": "CompleteJobDescription",
+      "type": "object"
+    },
+    "EmailAddress": {
+      "maxLength": 320,
+      "minLength": 3,
+      "pattern": "^[^@\\s]+@[^@\\s.]+(?:\\.[^@\\s.]+)+$",
+      "type": "string"
+    },
+    "LocalDateTimeText": {
+      "maxLength": 32,
+      "minLength": 10,
+      "type": "string"
+    },
+    "LongText": {
+      "maxLength": 50000,
+      "minLength": 1,
+      "type": "string"
+    },
+    "PhoneNumber": {
+      "pattern": "^\\+?[0-9][0-9 ()-]{4,24}$",
+      "type": "string"
+    },
+    "RequirementIdentifier": {
+      "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+      "type": "string"
+    },
+    "RoleContext": {
+      "additionalProperties": false,
+      "description": "Role title, company details, and related role information (requirement 1.3).",
+      "properties": {
+        "company_location": {
+          "$ref": "#/$defs/ShortText"
+        },
+        "company_name": {
+          "$ref": "#/$defs/ShortText"
+        },
+        "role_title": {
+          "$ref": "#/$defs/ShortText"
+        },
+        "seniority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShortText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "role_title",
+        "company_name",
+        "company_location"
+      ],
+      "title": "RoleContext",
+      "type": "object"
+    },
+    "Sha256Hex": {
+      "pattern": "^[a-f0-9]{64}$",
+      "type": "string"
+    },
+    "ShortText": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+    },
+    "SkillRequirement": {
+      "additionalProperties": false,
+      "description": "One required or preferred skill the skill evaluator must later classify exactly once.",
+      "properties": {
+        "minimum_years": {
+          "anyOf": [
+            {
+              "maximum": 70,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minimum Years"
+        },
+        "name": {
+          "$ref": "#/$defs/ShortText"
+        },
+        "requirement_id": {
+          "$ref": "#/$defs/RequirementIdentifier"
+        }
+      },
+      "required": [
+        "requirement_id",
+        "name"
+      ],
+      "title": "SkillRequirement",
+      "type": "object"
+    },
+    "SkillRequirements": {
+      "additionalProperties": false,
+      "description": "Required and preferred skills.\n\nBoth collections are structurally optional here. \"At least one required skill\" is a\nValidation_Policy rule so that an empty required set produces a policy field error with a\nstable code instead of a bare schema error.",
+      "properties": {
+        "preferred": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SkillRequirement"
+          },
+          "maxItems": 100,
+          "title": "Preferred",
+          "type": "array"
+        },
+        "required": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SkillRequirement"
+          },
+          "maxItems": 100,
+          "title": "Required",
+          "type": "array"
+        }
+      },
+      "title": "SkillRequirements",
+      "type": "object"
+    },
+    "TimezoneName": {
+      "maxLength": 64,
+      "minLength": 1,
+      "type": "string"
+    },
+    "UtcDateTime": {
+      "format": "date-time",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The complete versioned Outreach_Request (requirements 1.1, 1.3, 1.4).\n\n``contract_version`` has no default: an omitted version is a field-specific rejection, not a\nrequest silently interpreted under whichever schema happens to be active.",
+  "properties": {
+    "allowed_slots": {
+      "items": {
+        "$ref": "#/$defs/AllowedSlotInput"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Allowed Slots",
+      "type": "array"
+    },
+    "candidate": {
+      "$ref": "#/$defs/CandidateData"
+    },
+    "contract_version": {
+      "const": "outreach-request-v1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "cv": {
+      "$ref": "#/$defs/CVDocument"
+    },
+    "job_description": {
+      "$ref": "#/$defs/CompleteJobDescription"
+    },
+    "role_context": {
+      "$ref": "#/$defs/RoleContext"
+    },
+    "skill_requirements": {
+      "$ref": "#/$defs/SkillRequirements"
+    },
+    "submitted_at": {
+      "$ref": "#/$defs/UtcDateTime"
+    }
+  },
+  "required": [
+    "contract_version",
+    "submitted_at",
+    "candidate",
+    "cv",
+    "job_description",
+    "skill_requirements",
+    "role_context",
+    "allowed_slots"
+  ],
+  "title": "OutreachRequestV1",
+  "type": "object"
+}

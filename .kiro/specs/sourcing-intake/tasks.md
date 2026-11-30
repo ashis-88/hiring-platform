@@ -97,7 +97,7 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
     - _Requirements: 8.2, 9.1, 9.3_
 
 - [ ] 7. Wave 7: Forwarding to the Outreach_Service
-  - [ ] 7.1 Implement the Outreach_Request builder
+  - [x] 7.1 Implement the Outreach_Request builder
     - Field mapping, future-slot filter, vendored `outreach-request-v1.schema.json` with refresh script, schema and semantic validation.
     - _Requirements: 10.3, 10.4_
   - [ ] 7.2 Implement the Outreach client and forwarder

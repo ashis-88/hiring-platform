@@ -41,8 +41,6 @@ hiring-platform/
   pyproject.toml              # uv-managed; scripts: hiring-platform-api, hiring-platform-worker, fake-sources
   alembic.ini
   migrations/versions/
-  contracts/
-    outreach-request-v1.schema.json   # vendored from the Outreach_Service, see "Contract with the Outreach_Service"
   docker-compose.yml          # postgres, api, worker, fake-sources
   .env.example
   src/hiring_platform/
@@ -322,7 +320,7 @@ All routes are under `/v1`, return JSON, use the same stable error envelope as t
 
 ## Contract with the Outreach_Service
 
-The Hiring_Platform vendors `contracts/outreach-request-v1.schema.json`, generated from the Outreach_Service model with `OutreachRequestV1.model_json_schema()` and committed with the Outreach_Service commit hash in its `$comment`. A contract test builds requests from generated Candidates and Job_Openings and validates them against the file. A script `scripts/refresh_outreach_schema.py` regenerates it from a local Outreach_Service checkout.
+The Hiring_Platform vendors `src/hiring_platform/forwarding/outreach-request-v1.schema.json` (inside the package, so it ships with the wheel), generated from the Outreach_Service model with `OutreachRequestV1.model_json_schema()` and committed with the Outreach_Service commit hash in its `$comment`. A contract test builds requests from generated Candidates and Job_Openings and validates them against the file. A script `scripts/refresh_outreach_schema.py` regenerates it from a local Outreach_Service checkout.
 
 The Outreach_Service authenticates the Hiring_Platform as a principal with role `upstream_system` and scope `outreach:write`. For local end-to-end runs, its `LocalAuthenticator` is configured with a development token that the Hiring_Platform reads through `SecretProviderPort`.
 
