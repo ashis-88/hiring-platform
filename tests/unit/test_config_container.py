@@ -8,6 +8,7 @@ from hiring_platform.security.secrets import (
     SecretConfigurationError,
     SecretValue,
 )
+from hiring_platform.sourcing.factory import SourceConfigurationError
 
 
 class StubSecrets:
@@ -21,7 +22,7 @@ class StubSecrets:
 def test_defaults_are_local() -> None:
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
     assert settings.environment == "local"
-    assert settings.local_backends() == ("secret_provider_backend",)
+    assert settings.local_backends() == ("secret_provider_backend", "source_api_backend")
 
 
 def test_database_url_requires_psycopg_driver() -> None:
@@ -43,9 +44,35 @@ def test_container_accepts_injected_backends_in_production() -> None:
         _env_file=None,  # type: ignore[call-arg]
         environment="production",
         secret_provider_backend="injected",
+        source_api_backend="injected",
+        naukri_base_url="https://partner.naukri.example/v1",
+        linkedin_base_url="https://api.linkedin.example/v2",
     )
     container = ApplicationContainer(settings=settings, secret_provider=StubSecrets())
     assert isinstance(container.secrets, StubSecrets)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://partner.naukri.example/v1",
+        "https://127.0.0.1:8300/naukri/v1",
+        "https://localhost/naukri/v1",
+        "https://fake-sources/naukri/v1",
+        "https://fake.naukri.local/v1",
+    ],
+)
+def test_injected_sources_refuse_fake_or_insecure_urls(url: str) -> None:
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        environment="production",
+        secret_provider_backend="injected",
+        source_api_backend="injected",
+        naukri_base_url=url,
+        linkedin_base_url="https://api.linkedin.example/v2",
+    )
+    with pytest.raises(SourceConfigurationError):
+        ApplicationContainer(settings=settings, secret_provider=StubSecrets())
 
 
 def test_injected_backend_without_adapter_fails_closed() -> None:

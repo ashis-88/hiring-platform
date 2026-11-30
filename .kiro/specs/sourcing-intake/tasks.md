@@ -54,7 +54,7 @@ Phase B (consuming the Outreach_Service handoff, driving the Interview Agent, co
   - [x] 4.1 Implement the source adapter port and HTTP client
     - `SourceProviderPort`, shared httpx client with timeouts, backoff, jitter and `Retry-After`; `ProviderAuthError` handling.
     - _Requirements: 3.5, 3.6_
-  - [ ] 4.2 Implement the Naukri and LinkedIn adapters
+  - [x] 4.2 Implement the Naukri and LinkedIn adapters
     - Search, profile, resume download, `to_sourced_candidate` mapping, `parse_webhook`; Fake_Sources base URLs rejected in staging/production.
     - _Requirements: 2.4, 3.3, 3.4, 11.6_
   - [ ] 4.3 Implement the raw store and webhook receiver

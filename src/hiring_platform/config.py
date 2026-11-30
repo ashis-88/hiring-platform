@@ -43,6 +43,19 @@ class Settings(BaseSettings):
     secret_provider_backend: Backend = "local"
 
     webhook_timestamp_tolerance_seconds: int = Field(default=300, ge=30, le=3600)
+    webhook_max_body_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
+
+    # `local` points the partner adapters at Fake_Sources; `injected` requires real partner
+    # endpoints (https, not loopback). Partner credentials are secret names, never values.
+    source_api_backend: Backend = "local"
+    naukri_base_url: str = "http://127.0.0.1:8300/naukri/v1"
+    linkedin_base_url: str = "http://127.0.0.1:8300/linkedin/v2"
+    naukri_api_key_secret: str = "naukri-api-key"
+    linkedin_api_token_secret: str = "linkedin-api-token"
+    provider_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+    provider_max_attempts: int = Field(default=5, ge=1, le=10)
+    provider_backoff_base_seconds: float = Field(default=1.0, ge=0, le=60)
+    provider_backoff_cap_seconds: float = Field(default=60.0, ge=0, le=600)
 
     @field_validator("database_url")
     @classmethod

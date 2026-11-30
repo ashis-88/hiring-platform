@@ -9,13 +9,17 @@ import asyncio
 import logging
 from dataclasses import dataclass, field
 
+import httpx
+
 from hiring_platform.config import Settings
-from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS
+from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS, SourceProvider
 from hiring_platform.jobs.service import JobService
 from hiring_platform.persistence.api_keys import DatabaseApiKeyStore
 from hiring_platform.persistence.database import Database
 from hiring_platform.security.api_keys import ApiKeyAuthenticator, ApiKeyStorePort
 from hiring_platform.security.secrets import SecretProviderPort, require_secret_provider
+from hiring_platform.sourcing.factory import build_sources
+from hiring_platform.sourcing.ports import SourceProviderPort
 
 logger = logging.getLogger("hiring_platform.container")
 
@@ -30,8 +34,11 @@ class ApplicationContainer:
     database: Database | None = None
     secret_provider: SecretProviderPort | None = None
     api_key_store: ApiKeyStorePort | None = None
+    source_adapters: dict[SourceProvider, SourceProviderPort] | None = None
+    http_client: httpx.AsyncClient | None = None
     authenticator: ApiKeyAuthenticator = field(init=False)
     jobs: JobService = field(init=False)
+    sources: dict[SourceProvider, SourceProviderPort] = field(init=False)
 
     def __post_init__(self) -> None:
         if self.settings.environment in PRODUCTION_LIKE_ENVIRONMENTS:
@@ -49,6 +56,13 @@ class ApplicationContainer:
         )
         self.authenticator = ApiKeyAuthenticator(
             self.api_key_store or DatabaseApiKeyStore(self.database)
+        )
+        self.http_client = self.http_client or httpx.AsyncClient(
+            timeout=httpx.Timeout(self.settings.provider_timeout_seconds),
+            follow_redirects=False,
+        )
+        self.sources = self.source_adapters or build_sources(
+            self.settings, self.secret_provider, self.http_client
         )
         self.jobs = JobService(self.database)
 
@@ -85,4 +99,6 @@ class ApplicationContainer:
         return checks
 
     async def close(self) -> None:
+        if self.http_client is not None:
+            await self.http_client.aclose()
         await self.db.dispose()
