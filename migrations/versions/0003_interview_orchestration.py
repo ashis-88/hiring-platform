@@ -14,6 +14,8 @@ Create Date: 2025-09-15
 - ``interviews.superseded_by`` is checked at commit (deferred), because a reschedule marks the old
   row superseded before the replacing row exists: the partial unique index would refuse the new
   active row while the old one is still active.
+- ``applications`` gains ``UNIQUE (tenant_id, id)``: 0001 did not declare it, and the composite
+  tenant foreign keys from both new tables need it as their target.
 - ``outbox_commands.command_type`` gains ``process_outreach_event``. The original check was declared
   inline in 0001, so PostgreSQL named it ``outbox_commands_command_type_check``.
 """
@@ -33,6 +35,9 @@ NEW_TABLES: tuple[str, ...] = ("outreach_status_events", "interviews")
 PHASE_A_COMMANDS = "'process_raw_record', 'fetch_cv', 'forward_application', 'notify_operator'"
 
 SCHEMA = r"""
+ALTER TABLE applications
+    ADD CONSTRAINT uq_applications_tenant_id UNIQUE (tenant_id, id);
+
 CREATE TABLE outreach_status_events (
     tenant_id uuid NOT NULL REFERENCES tenants(id),
     event_id uuid NOT NULL,
@@ -160,3 +165,4 @@ def downgrade() -> None:
     )
     for table in reversed(NEW_TABLES):
         op.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
+    op.execute("ALTER TABLE applications DROP CONSTRAINT IF EXISTS uq_applications_tenant_id")
