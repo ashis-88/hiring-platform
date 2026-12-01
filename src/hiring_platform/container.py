@@ -20,6 +20,10 @@ from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS, SourcePro
 from hiring_platform.forwarding.client import HttpOutreachClient, OutreachClientPort
 from hiring_platform.forwarding.service import ForwardingService, queue_if_auto
 from hiring_platform.interviews.agent import InterviewAgentPort, require_interview_agent
+from hiring_platform.interviews.handoff_client import (
+    HttpOutreachHandoffClient,
+    OutreachHandoffPort,
+)
 from hiring_platform.jobs.service import JobService
 from hiring_platform.operations.service import OperatorService
 from hiring_platform.persistence.api_keys import DatabaseApiKeyStore
@@ -50,6 +54,7 @@ class ApplicationContainer:
     object_storage: ObjectStoragePort | None = None
     outreach_client: OutreachClientPort | None = None
     interview_agent_adapter: InterviewAgentPort | None = None
+    outreach_handoff_client: OutreachHandoffPort | None = None
     authenticator: ApiKeyAuthenticator = field(init=False)
     jobs: JobService = field(init=False)
     sources: dict[SourceProvider, SourceProviderPort] = field(init=False)
@@ -62,8 +67,10 @@ class ApplicationContainer:
     operations: OperatorService = field(init=False)
     outreach: OutreachClientPort = field(init=False)
     interview_agent: InterviewAgentPort = field(init=False)
+    outreach_handoff: OutreachHandoffPort = field(init=False)
     _outreach_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
     _agent_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
+    _handoff_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.settings.environment in PRODUCTION_LIKE_ENVIRONMENTS:
@@ -113,6 +120,23 @@ class ApplicationContainer:
                 base_url=self.settings.outreach_base_url,
                 secrets=self.secret_provider,
                 token_secret=self.settings.outreach_token_secret,
+            )
+        if self.outreach_handoff_client is not None:
+            self.outreach_handoff = self.outreach_handoff_client
+        else:
+            if self.settings.environment in PRODUCTION_LIKE_ENVIRONMENTS and not (
+                self.settings.outreach_base_url.startswith("https://")
+            ):
+                raise ContainerConfigurationError("outreach_base_url must use https")
+            self._handoff_http = httpx.AsyncClient(
+                timeout=httpx.Timeout(self.settings.outreach_timeout_seconds),
+                follow_redirects=False,
+            )
+            self.outreach_handoff = HttpOutreachHandoffClient(
+                self._handoff_http,
+                base_url=self.settings.outreach_base_url,
+                secrets=self.secret_provider,
+                token_secret=self.settings.outreach_downstream_token_secret,
             )
         selected_agent = require_interview_agent(
             self.interview_agent_adapter, settings=self.settings, secrets=self.secret_provider
@@ -181,4 +205,6 @@ class ApplicationContainer:
             await self._outreach_http.aclose()
         if self._agent_http is not None:
             await self._agent_http.aclose()
+        if self._handoff_http is not None:
+            await self._handoff_http.aclose()
         await self.db.dispose()

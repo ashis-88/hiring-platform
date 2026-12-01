@@ -69,6 +69,10 @@ class Settings(BaseSettings):
     outreach_base_url: str = "http://127.0.0.1:8000/v1"
     outreach_token_secret: str = "outreach-api-token"
     outreach_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    # Downstream handoff (Phase B): a second Outreach_Service credential, for a principal with the
+    # ``downstream_service`` role, used for GET /outreach-records/{id}/handoff. Per-tenant
+    # status-event signing secrets are named ``outreach-status-webhook-{tenant_id}``.
+    outreach_downstream_token_secret: str = "outreach-downstream-token"
 
     # Interview Agent. `local` selects the in-process fake (local/test only); `injected` uses the
     # HTTP adapter against `interview_agent_base_url` (HTTPS in staging/production). The API key is

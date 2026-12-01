@@ -15,11 +15,11 @@ Build Phase B in dependency waves. A wave starts only when every task in the pre
     - Profile-snapshot renderer and Fake_Sources resume renderer list one `Skill: <name>` line per skill.
     - _Requirements: 7.1–7.3_
 
-- [ ] 2. Wave 2: Ports
+- [x] 2. Wave 2: Ports
   - [x] 2.1 Implement the Interview Agent port
     - `InterviewAgentPort`, request and response models, error types, `HttpInterviewAgent` (httpx, timeouts, `X-API-Key` from the secret provider), `LocalInterviewAgent`, `validate_interview_agent`, `require_interview_agent`; settings and container wiring with fail-closed checks.
     - _Requirements: 5.2–5.8, 8.1–8.3_
-  - [ ] 2.2 Implement the Outreach handoff client
+  - [x] 2.2 Implement the Outreach handoff client
     - `OutreachHandoffPort`, `ScheduledHandoffV1`, `HttpOutreachHandoffClient` with the downstream bearer credential, `InMemoryOutreachHandoffClient`; settings and container wiring.
     - _Requirements: 2.1, 2.2, 2.5_
 
