@@ -24,6 +24,7 @@ from hiring_platform.interviews.handoff_client import (
     HttpOutreachHandoffClient,
     OutreachHandoffPort,
 )
+from hiring_platform.interviews.service import InterviewService
 from hiring_platform.jobs.service import JobService
 from hiring_platform.operations.service import OperatorService
 from hiring_platform.persistence.api_keys import DatabaseApiKeyStore
@@ -68,6 +69,7 @@ class ApplicationContainer:
     outreach: OutreachClientPort = field(init=False)
     interview_agent: InterviewAgentPort = field(init=False)
     outreach_handoff: OutreachHandoffPort = field(init=False)
+    interviews: InterviewService = field(init=False)
     _outreach_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
     _agent_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
     _handoff_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
@@ -104,6 +106,7 @@ class ApplicationContainer:
         self.sourcing_queries = SourcingQueryService(self.database)
         self.forwarding = ForwardingService(self.database, self.applications)
         self.operations = OperatorService(self.database, self.forwarding)
+        self.interviews = InterviewService(self.database)
         if self.outreach_client is not None:
             self.outreach = self.outreach_client
         else:

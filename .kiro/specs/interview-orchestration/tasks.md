@@ -37,7 +37,7 @@ Build Phase B in dependency waves. A wave starts only when every task in the pre
     - _Requirements: 4.8, 5.1–5.13_
 
 - [ ] 5. Wave 5: Recruiter API, configuration and docs
-  - [ ] 5.1 Implement the recruiter interview API
+  - [x] 5.1 Implement the recruiter interview API
     - `InterviewService`; `GET /v1/jobs/{id}/interviews`, `GET /v1/candidates/{id}/interviews`, `GET /v1/interviews/{id}`.
     - _Requirements: 6.1–6.4_
   - [ ] 5.2 Update configuration, compose and documentation
