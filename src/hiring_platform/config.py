@@ -7,7 +7,7 @@ container refuses to start in staging or production while any backend is ``local
 
 from functools import lru_cache
 
-from pydantic import Field, PostgresDsn, field_validator
+from pydantic import Field, PostgresDsn, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from hiring_platform import __version__
@@ -84,6 +84,18 @@ class Settings(BaseSettings):
     local_interview_agent_complete_after_seconds: float = Field(default=60.0, ge=0, le=86400)
     # Interview scheduling: the agent session is prepared this long before the slot starts.
     interview_prepare_lead_minutes: int = Field(default=10, ge=1, le=1440)
+    # An interview not started by slot start + grace is failed (start_window_missed), never late.
+    interview_start_grace_minutes: int = Field(default=15, ge=0, le=240)
+    interview_status_poll_seconds: float = Field(default=30.0, ge=1, le=3600)
+    interview_report_poll_seconds: float = Field(default=30.0, ge=1, le=3600)
+    # Wait this long after the agent reports `completed` for the report before failing.
+    interview_report_timeout_minutes: int = Field(default=60, ge=1, le=10080)
+    # Fail a session still running this long after slot start + duration.
+    interview_overrun_minutes: int = Field(default=60, ge=1, le=1440)
+    # Transient prepare/start failures: exponential backoff with ±25 % jitter, then failure.
+    interview_max_attempts: int = Field(default=5, ge=1, le=20)
+    interview_retry_base_seconds: float = Field(default=15.0, ge=1, le=600)
+    interview_retry_cap_seconds: float = Field(default=300.0, ge=1, le=3600)
 
     @field_validator("database_url")
     @classmethod
@@ -91,6 +103,20 @@ class Settings(BaseSettings):
         if value.scheme != "postgresql+psycopg":
             raise ValueError("database_url must use the postgresql+psycopg driver")
         return value
+
+    @model_validator(mode="after")
+    def _interview_calls_fit_in_lease(self) -> "Settings":
+        # One scheduler step makes at most one handoff call and one agent call under a lease. If
+        # they could outlast it, a second worker could take the row over mid-``start``.
+        if (
+            self.interview_agent_timeout_seconds + self.outreach_timeout_seconds
+            >= self.worker_lease_seconds
+        ):
+            raise ValueError(
+                "interview_agent_timeout_seconds + outreach_timeout_seconds must be below "
+                "worker_lease_seconds"
+            )
+        return self
 
     def local_backends(self) -> tuple[str, ...]:
         """Names of every backend setting that selects a local-only adapter."""

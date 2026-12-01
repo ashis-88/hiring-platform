@@ -31,8 +31,8 @@ Build Phase B in dependency waves. A wave starts only when every task in the pre
     - `ProcessOutreachEventHandler`: handoff pull and classification, mapping by `applications.outreach_record_id`, `apply_handoff` (create, no-op, supersede, running-conflict notification), unscheduled cancellation, ignored types, audit events.
     - _Requirements: 2.1–2.4, 3.1–3.4, 4.1–4.7_
 
-- [ ] 4. Wave 4: Scheduler
-  - [ ] 4.1 Implement the interview scheduler
+- [x] 4. Wave 4: Scheduler
+  - [x] 4.1 Implement the interview scheduler
     - Leased claims with fenced settlement, prepare at lead time with handoff refresh, recorded start with status reconciliation, status polling, report retrieval, retry with backoff and jitter, timeouts and terminal failures, audit events; `interview_scheduler` periodic job and handler registration in the worker.
     - _Requirements: 4.8, 5.1–5.13_
 

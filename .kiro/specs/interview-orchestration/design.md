@@ -233,7 +233,7 @@ Prepare request:
 | `meeting_link` | Handoff `meet_url` |
 | `languages` | `["en"]` |
 
-Crash safety (Requirement 5.11): the only non-idempotent call is `start`. The `starting` state is committed before the call, so after any crash the row is in `prepared` (start never sent) or `starting` (start maybe sent), and `starting` is resolved by reading `status` first. A crash between `prepare` succeeding and its result committing leaves the row in `scheduled`, and the retry prepares a new session; the orphaned prepared session is never started.
+Crash safety (Requirement 5.11): the only non-idempotent call is `start`. The `starting` state is committed before the call, so after any crash the row is in `prepared` (start never sent) or `starting` (start maybe sent), and `starting` is resolved by reading `status` first. A crash between `prepare` succeeding and its result committing leaves the row in `scheduled`, and the retry prepares a new session; the orphaned prepared session is never started. Settings validation requires `interview_agent_timeout_seconds + outreach_timeout_seconds < worker_lease_seconds`, so a step cannot outlive its lease and let a second worker reconcile while a `start` call is still in flight.
 
 ### Interview Service and API
 

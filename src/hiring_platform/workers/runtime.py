@@ -10,6 +10,7 @@ from hiring_platform.cv.service import FetchCVHandler
 from hiring_platform.forwarding.service import ForwardApplicationHandler
 from hiring_platform.ingestion.pipeline import ProcessRawRecordHandler
 from hiring_platform.interviews.events import ProcessOutreachEventHandler
+from hiring_platform.interviews.scheduler import InterviewScheduler, SchedulerTiming
 from hiring_platform.sourcing.poller import SourcingPoller
 from hiring_platform.workers.notifier import NotifyOperatorHandler
 from hiring_platform.workers.outbox import CommandType, Outbox
@@ -18,6 +19,10 @@ from hiring_platform.workers.supervisor import CommandHandler, PeriodicJob, Work
 
 async def _poll(poller: SourcingPoller, only_tenants: frozenset[UUID] | None) -> None:
     await poller.run_due(only_tenants)
+
+
+async def _schedule(scheduler: InterviewScheduler, only_tenants: frozenset[UUID] | None) -> None:
+    await scheduler.run_due(only_tenants)
 
 
 async def _expire_slots(
@@ -61,6 +66,18 @@ def build_worker(
     poller = SourcingPoller(container.db, container.sources)
     periodic.append(("sourcing_poller", lambda: _poll(poller, only_tenants)))
     periodic.append(("slot_expiry", lambda: _expire_slots(container, outbox, only_tenants)))
+    scheduler = InterviewScheduler(
+        container.db,
+        container.interview_agent,
+        container.outreach_handoff,
+        container.storage,
+        SchedulerTiming.from_settings(settings),
+        outbox.tenants,
+        owner=outbox.owner,
+        lease_seconds=settings.worker_lease_seconds,
+        batch_size=settings.worker_batch_size,
+    )
+    periodic.append(("interview_scheduler", lambda: _schedule(scheduler, only_tenants)))
     return Worker(
         outbox,
         handlers,

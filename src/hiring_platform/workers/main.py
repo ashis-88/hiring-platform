@@ -1,4 +1,5 @@
-"""``hiring-platform-worker``: runs the sourcing poller and outbox handlers.
+"""``hiring-platform-worker``: runs the sourcing poller, slot expiry, the interview scheduler and
+the outbox handlers.
 
 ``--once`` runs one tick and exits, which is what the end-to-end harness and cron-style
 deployments use. SIGINT/SIGTERM stop the loop after the current tick.
