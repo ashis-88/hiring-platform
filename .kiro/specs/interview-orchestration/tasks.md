@@ -44,7 +44,7 @@ Build Phase B in dependency waves. A wave starts only when every task in the pre
     - `.env.example`, `docker-compose.yml`, README (flow, API, settings, secrets, local runs with the fake or a real Interview Agent); final static gate.
     - _Requirements: 8.1, 8.4_
 
-- [ ] 6. Wave 6: Tests (deferred to the end-to-end testing pass)
+- [x] 6. Wave 6: Tests (deferred to the end-to-end testing pass)
   - [x]* 6.1 Write unit and property tests
     - **Property 1: Event intake is at most once**
     - **Property 2: Authentication precedes parsing**
@@ -61,8 +61,9 @@ Build Phase B in dependency waves. A wave starts only when every task in the pre
   - [x]* 6.3 Write adapter contract tests
     - `HttpInterviewAgent` against an ASGI stub of the agreed Interview Agent contract; `HttpOutreachHandoffClient` against the Outreach_Service handoff route; signature verification against `sign_status_event` from the Outreach_Service checkout.
     - _Requirements: 1.2, 2.1–2.4, 5.2–5.8_
-  - [ ]* 6.4 Run the end-to-end flow
+  - [x]* 6.4 Run the end-to-end flow
     - Fake_Sources → Hiring_Platform → Outreach_Service (scheduled) → status event → handoff → Interview Agent (local fake and real) → stored report; reschedule and unscheduled paths.
+    - Done in `tests/e2e/test_interview_full_chain.py` against the real Interview Agent app with fake vendors (`ai-interview-agent_Service/scripts/e2e_fake_agent.py`), including a reschedule through the Outreach slot-selection route. The local fake agent and the unscheduled cancellation are covered by the 6.2 integration tests: the Outreach_Service public surface has no way to move a scheduled record back to unscheduled.
     - _Requirements: 1–8_
 
 ## Task Dependency Graph
