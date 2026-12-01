@@ -24,7 +24,7 @@ Build Phase B in dependency waves. A wave starts only when every task in the pre
     - _Requirements: 2.1, 2.2, 2.5_
 
 - [ ] 3. Wave 3: Event intake and handoff processing
-  - [ ] 3.1 Implement the status-event receiver
+  - [x] 3.1 Implement the status-event receiver
     - ISO-8601 timestamp HMAC verifier, `StatusEventV1`, `POST /v1/tenants/{tenant_id}/outreach/status-events`, event store with de-duplication and the `process_outreach_event` command in one transaction.
     - _Requirements: 1.1–1.8_
   - [ ] 3.2 Implement event processing

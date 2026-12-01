@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import re
 from collections.abc import Mapping
+from datetime import datetime
 from enum import StrEnum
 
 SIGNATURE_HEADER = "x-webhook-signature"
@@ -78,5 +79,54 @@ def verify_webhook(
     if abs(now - timestamp) > tolerance_seconds:
         raise WebhookAuthenticationError(WebhookRejection.TIMESTAMP_OUTSIDE_WINDOW)
     expected = compute_signature(secret, timestamp, body)
+    if not hmac.compare_digest(expected, signature):
+        raise WebhookAuthenticationError(WebhookRejection.SIGNATURE_MISMATCH)
+
+
+_ISO_TIMESTAMP = re.compile(r"^[0-9][0-9T:.+\-Z ]{9,63}$")
+
+
+def compute_iso_signature(secret: str, timestamp: str, body: bytes) -> str:
+    """HMAC-SHA256 over ``{timestamp}.{body}`` where ``timestamp`` is the header text verbatim."""
+
+    message = timestamp.encode("utf-8") + b"." + body
+    return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def verify_iso_timestamp_webhook(
+    *,
+    secret: str,
+    body: bytes,
+    headers: Mapping[str, str],
+    now: datetime,
+    tolerance_seconds: int,
+) -> None:
+    """Verify an Outreach_Service downstream status event.
+
+    Same construction as :func:`verify_webhook`, but the Outreach_Service puts an ISO-8601
+    date-time in ``x-webhook-timestamp`` (``datetime.now(UTC).isoformat()``) and signs over that
+    string exactly as sent. The header text is therefore signed verbatim and parsed only for the
+    freshness check; a value without a UTC offset is malformed.
+    """
+
+    signature = headers.get(SIGNATURE_HEADER)
+    timestamp_text = headers.get(TIMESTAMP_HEADER)
+    if signature is None:
+        raise WebhookAuthenticationError(WebhookRejection.SIGNATURE_MISSING)
+    if timestamp_text is None:
+        raise WebhookAuthenticationError(WebhookRejection.TIMESTAMP_MISSING)
+    if not _SIGNATURE.fullmatch(signature):
+        raise WebhookAuthenticationError(WebhookRejection.SIGNATURE_MALFORMED)
+    if not _ISO_TIMESTAMP.fullmatch(timestamp_text):
+        raise WebhookAuthenticationError(WebhookRejection.TIMESTAMP_MALFORMED)
+    try:
+        sent_at = datetime.fromisoformat(timestamp_text)
+    except ValueError:
+        raise WebhookAuthenticationError(WebhookRejection.TIMESTAMP_MALFORMED) from None
+    if sent_at.tzinfo is None or sent_at.utcoffset() is None:
+        raise WebhookAuthenticationError(WebhookRejection.TIMESTAMP_MALFORMED)
+    if abs((now - sent_at).total_seconds()) > tolerance_seconds:
+        raise WebhookAuthenticationError(WebhookRejection.TIMESTAMP_OUTSIDE_WINDOW)
+    expected = compute_iso_signature(secret, timestamp_text, body)
     if not hmac.compare_digest(expected, signature):
         raise WebhookAuthenticationError(WebhookRejection.SIGNATURE_MISMATCH)
