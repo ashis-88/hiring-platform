@@ -45,7 +45,7 @@ Build Phase B in dependency waves. A wave starts only when every task in the pre
     - _Requirements: 8.1, 8.4_
 
 - [ ] 6. Wave 6: Tests (deferred to the end-to-end testing pass)
-  - [ ]* 6.1 Write unit and property tests
+  - [x]* 6.1 Write unit and property tests
     - **Property 1: Event intake is at most once**
     - **Property 2: Authentication precedes parsing**
     - **Property 3: One live interview per outreach record**

@@ -148,3 +148,21 @@ def test_unknown_route_uses_envelope(client: TestClient) -> None:
     response = client.get("/v1/nope")
     assert response.status_code == 404
     assert response.json()["code"] == "not_found"
+
+
+def test_interview_orchestration_routes_are_registered(client: TestClient) -> None:
+    paths = client.app.openapi()["paths"]  # type: ignore[attr-defined]
+    expected = {
+        "/v1/tenants/{tenant_id}/outreach/status-events": {"post"},
+        "/v1/jobs/{job_id}/interviews": {"get"},
+        "/v1/candidates/{candidate_id}/interviews": {"get"},
+        "/v1/interviews/{interview_id}": {"get"},
+    }
+    for path, methods in expected.items():
+        assert set(paths.get(path, {})) == methods, path
+
+
+def test_interview_routes_require_a_key(client: TestClient) -> None:
+    assert client.get(f"/v1/interviews/{uuid4()}").status_code == 401
+    unsigned = client.post(f"/v1/tenants/{TENANT}/outreach/status-events", content=b"{}")
+    assert unsigned.status_code == 401
