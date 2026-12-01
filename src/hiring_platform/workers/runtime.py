@@ -2,12 +2,14 @@
 
 import socket
 import uuid
+from datetime import timedelta
 from uuid import UUID
 
 from hiring_platform.container import ApplicationContainer
 from hiring_platform.cv.service import FetchCVHandler
 from hiring_platform.forwarding.service import ForwardApplicationHandler
 from hiring_platform.ingestion.pipeline import ProcessRawRecordHandler
+from hiring_platform.interviews.events import ProcessOutreachEventHandler
 from hiring_platform.sourcing.poller import SourcingPoller
 from hiring_platform.workers.notifier import NotifyOperatorHandler
 from hiring_platform.workers.outbox import CommandType, Outbox
@@ -48,6 +50,11 @@ def build_worker(
         ),
         CommandType.FORWARD_APPLICATION: ForwardApplicationHandler(
             outbox, container.outreach, container.storage
+        ),
+        CommandType.PROCESS_OUTREACH_EVENT: ProcessOutreachEventHandler(
+            outbox,
+            container.outreach_handoff,
+            lead=timedelta(minutes=settings.interview_prepare_lead_minutes),
         ),
     }
     periodic: list[tuple[str, PeriodicJob]] = []

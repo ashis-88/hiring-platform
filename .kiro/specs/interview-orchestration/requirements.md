@@ -61,7 +61,7 @@ Out of scope for this feature: evaluating or scoring the interview report, sendi
 
 1. THE Hiring_Platform SHALL keep, for every forwarded Application, the `outreach_record_id` returned by the Outreach_Service.
 2. WHEN a Handoff is received, THE Hiring_Platform SHALL find the Application whose `outreach_record_id` matches, and through it the Candidate and Job_Opening.
-3. IF no Application matches the `outreach_record_id`, THEN THE Hiring_Platform SHALL record the Status_Event as unmatched, dead-letter its processing and notify an Operator.
+3. IF no Application matches the `outreach_record_id`, THEN THE Hiring_Platform SHALL record the Status_Event as `unmatched` and notify an Operator.
 4. THE Hiring_Platform SHALL prepare the Agent_Session from the locally held job description text and Candidate profile text, and SHALL treat the Handoff's `job_description_reference` as a reference only.
 
 ### Requirement 4: Track Interviews and Reschedules

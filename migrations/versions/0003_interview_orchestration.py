@@ -11,6 +11,9 @@ Create Date: 2025-09-15
   so a reschedule must supersede the previous row before the new one is active.
 - The lease columns on ``interviews`` let one worker act on a row at a time; every settlement is
   fenced by ``lease_token``.
+- ``interviews.superseded_by`` is checked at commit (deferred), because a reschedule marks the old
+  row superseded before the replacing row exists: the partial unique index would refuse the new
+  active row while the old one is still active.
 - ``outbox_commands.command_type`` gains ``process_outreach_event``. The original check was declared
   inline in 0001, so PostgreSQL named it ``outbox_commands_command_type_check``.
 """
@@ -101,7 +104,8 @@ CREATE TABLE interviews (
     FOREIGN KEY (tenant_id, application_id) REFERENCES applications(tenant_id, id),
     FOREIGN KEY (tenant_id, job_id) REFERENCES job_openings(tenant_id, id),
     FOREIGN KEY (tenant_id, candidate_id) REFERENCES candidates(tenant_id, id),
-    FOREIGN KEY (tenant_id, superseded_by) REFERENCES interviews(tenant_id, id),
+    FOREIGN KEY (tenant_id, superseded_by) REFERENCES interviews(tenant_id, id)
+        DEFERRABLE INITIALLY DEFERRED,
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, outreach_record_id, confirmed_slot_id),
     CHECK ((lease_token IS NULL) = (lease_expires_at IS NULL)),

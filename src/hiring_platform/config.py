@@ -82,6 +82,8 @@ class Settings(BaseSettings):
     interview_agent_api_key_secret: str = "interview-agent-api-key"
     interview_agent_timeout_seconds: float = Field(default=60.0, gt=0, le=300)
     local_interview_agent_complete_after_seconds: float = Field(default=60.0, ge=0, le=86400)
+    # Interview scheduling: the agent session is prepared this long before the slot starts.
+    interview_prepare_lead_minutes: int = Field(default=10, ge=1, le=1440)
 
     @field_validator("database_url")
     @classmethod

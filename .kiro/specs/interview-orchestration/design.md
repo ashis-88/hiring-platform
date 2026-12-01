@@ -49,7 +49,8 @@ src/hiring_platform/
     agent.py            InterviewAgentPort, validate_interview_agent, HttpInterviewAgent,
                         LocalInterviewAgent, require_interview_agent
     handoff_client.py   OutreachHandoffPort, HttpOutreachHandoffClient, InMemoryOutreachHandoffClient
-    events.py           store_status_event, ProcessOutreachEventHandler, interview upsert rules
+    events.py           store_status_event, ProcessOutreachEventHandler
+    handoffs.py         fetch_handoff (classification), apply_handoff, cancel_unstarted
     scheduler.py        InterviewScheduler (claim, act, settle) and the retry policy
     service.py          InterviewService (recruiter reads)
   api/routes/interviews.py           recruiter routes
@@ -131,7 +132,7 @@ Retries use the outbox `retry-v1` policy; a dead letter queues an operator notif
 
 `ProcessOutreachEventHandler` loads the stored event and dispatches on `event_type`:
 
-- `interview.scheduled`: fetch and validate the Handoff (no transaction open during the call), then, fenced by the command lease, look up the Application by `outreach_record_id` and call `apply_handoff`. No match marks the event `unmatched` and dead-letters (Requirement 3.3).
+- `interview.scheduled`: fetch and validate the Handoff (no transaction open during the call), then, fenced by the command lease, look up the Application by `outreach_record_id` and call `apply_handoff`. No match marks the event `unmatched` and notifies an Operator (Requirement 3.3).
 - `interview.unscheduled`: cancel Interviews for the record in `scheduled` or `prepared`; Interviews already starting or running are left alone and audited.
 - anything else: mark the event `ignored`.
 
@@ -142,7 +143,7 @@ Retries use the outbox `retry-v1` policy; a dead letter queues an operator notif
 3. An active Interview exists in `starting`, `in_progress` or `awaiting_report`: change nothing, notify an Operator (`interview_reschedule_while_running`).
 4. Otherwise insert the new Interview in `scheduled`.
 
-A partial unique index allows one non-terminal Interview per `(tenant_id, outreach_record_id)` (Requirement 4.5), so two concurrent handlers cannot both create one.
+A partial unique index allows one non-terminal Interview per `(tenant_id, outreach_record_id)` (Requirement 4.5), so two concurrent handlers cannot both create one. Superseding updates the old row before inserting the new one, so `superseded_by` is a deferred foreign key.
 
 ### Interview Agent Port
 
