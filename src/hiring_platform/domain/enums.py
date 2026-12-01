@@ -95,3 +95,39 @@ class OutboxStatus(StrEnum):
     LEASED = "leased"
     COMPLETED = "completed"
     DEAD_LETTERED = "dead_lettered"
+
+
+class StatusEventStatus(StrEnum):
+    """Processing outcome of a stored Outreach_Service status event."""
+
+    RECEIVED = "received"
+    PROCESSED = "processed"
+    IGNORED = "ignored"
+    UNMATCHED = "unmatched"
+
+
+class InterviewState(StrEnum):
+    SCHEDULED = "scheduled"
+    PREPARED = "prepared"
+    STARTING = "starting"
+    IN_PROGRESS = "in_progress"
+    AWAITING_REPORT = "awaiting_report"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    SUPERSEDED = "superseded"
+
+
+TERMINAL_INTERVIEW_STATES: frozenset[InterviewState] = frozenset(
+    {
+        InterviewState.COMPLETED,
+        InterviewState.FAILED,
+        InterviewState.CANCELLED,
+        InterviewState.SUPERSEDED,
+    }
+)
+# States in which the Interview_Agent has not been asked to start, so a reschedule or an
+# unscheduled event may still replace or cancel the interview.
+UNSTARTED_INTERVIEW_STATES: frozenset[InterviewState] = frozenset(
+    {InterviewState.SCHEDULED, InterviewState.PREPARED}
+)

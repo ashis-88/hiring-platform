@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import (
 
 from hiring_platform.config import Settings
 
-EXPECTED_ALEMBIC_REVISION = "0002_ingestion"
+EXPECTED_ALEMBIC_REVISION = "0003_interview_orchestration"
 
 
 class DatabaseReadinessError(RuntimeError):

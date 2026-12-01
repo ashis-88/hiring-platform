@@ -7,7 +7,7 @@ Build Phase B in dependency waves. A wave starts only when every task in the pre
 ## Tasks
 
 - [ ] 1. Wave 1: Schema and CV text
-  - [ ] 1.1 Add the schema
+  - [x] 1.1 Add the schema
     - Migration `0003_interview_orchestration`: `outreach_status_events` and `interviews` with checks, unique and partial unique indexes, composite tenant foreign keys, RLS and grants; `process_outreach_event` in the outbox command-type check.
     - ORM models, `InterviewState` and `StatusEventStatus` enums, `CommandType.PROCESS_OUTREACH_EVENT`, expected Alembic revision.
     - _Requirements: 1.8, 4.5, 5.1_

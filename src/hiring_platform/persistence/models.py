@@ -354,6 +354,71 @@ class PlatformFlags(Base):
     updated_at: Mapped[datetime]
 
 
+class OutreachStatusEvent(Base):
+    __tablename__ = "outreach_status_events"
+
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    event_id: Mapped[UUID] = mapped_column(primary_key=True)
+    schema_version: Mapped[str]
+    event_type: Mapped[str]
+    outreach_record_id: Mapped[UUID]
+    interview_status: Mapped[str]
+    occurred_at: Mapped[datetime]
+    sender_correlation_id: Mapped[UUID]
+    document: Mapped[dict[str, Any]]
+    body_sha256: Mapped[str]
+    status: Mapped[str]
+    application_id: Mapped[UUID | None]
+    correlation_id: Mapped[UUID]
+    received_at: Mapped[datetime]
+    processed_at: Mapped[datetime | None]
+
+
+class Interview(Base):
+    __tablename__ = "interviews"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    application_id: Mapped[UUID]
+    job_id: Mapped[UUID]
+    candidate_id: Mapped[UUID]
+    outreach_record_id: Mapped[UUID]
+    confirmed_slot_id: Mapped[UUID]
+    starts_at: Mapped[datetime]
+    local_datetime: Mapped[str]
+    timezone_name: Mapped[str]
+    duration_minutes: Mapped[int]
+    meet_url: Mapped[str]
+    calendar_event_id: Mapped[str]
+    handoff: Mapped[dict[str, Any]]
+    state: Mapped[str]
+    next_action_at: Mapped[datetime | None]
+    attempts: Mapped[int]
+    last_error_code: Mapped[str | None]
+    lease_owner: Mapped[str | None]
+    lease_token: Mapped[UUID | None]
+    lease_expires_at: Mapped[datetime | None]
+    agent_session_id: Mapped[str | None]
+    agent_bot_id: Mapped[str | None]
+    agent_state: Mapped[str | None]
+    failure_code: Mapped[str | None]
+    failure_detail: Mapped[dict[str, Any] | None]
+    report: Mapped[dict[str, Any] | None]
+    prepared_at: Mapped[datetime | None]
+    start_requested_at: Mapped[datetime | None]
+    started_at: Mapped[datetime | None]
+    agent_completed_at: Mapped[datetime | None]
+    completed_at: Mapped[datetime | None]
+    failed_at: Mapped[datetime | None]
+    cancelled_at: Mapped[datetime | None]
+    superseded_by: Mapped[UUID | None]
+    source_event_id: Mapped[UUID | None]
+    correlation_id: Mapped[UUID]
+    version: Mapped[int]
+    created_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
 

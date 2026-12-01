@@ -34,6 +34,7 @@ class CommandType(StrEnum):
     FETCH_CV = "fetch_cv"
     FORWARD_APPLICATION = "forward_application"
     NOTIFY_OPERATOR = "notify_operator"
+    PROCESS_OUTREACH_EVENT = "process_outreach_event"
 
 
 @dataclass(frozen=True, slots=True)
