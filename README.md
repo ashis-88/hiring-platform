@@ -1,14 +1,13 @@
 # Hiring Platform
 
-The upstream system for the Candidate Outreach Scheduling Service. It takes candidate profiles from job-portal partner APIs (Naukri, LinkedIn), normalizes and de-duplicates them, attaches them to job openings, checks that each candidate has everything outreach needs, and forwards ready candidates to the Outreach Service as `outreach-request-v1` submissions.
+The upstream system for the Candidate Outreach Scheduling Service. It takes candidate profiles from job-portal partner APIs (Naukri, LinkedIn), normalizes and de-duplicates them, attaches them to job openings, checks that each candidate has everything outreach needs, and forwards ready candidates to the Outreach Service as `outreach-request-v1` submissions. Once the Outreach Service has booked an interview, the platform receives its signed status event, pulls the scheduled handoff, and runs the interview through the Interview Agent: prepare before the slot, start at the slot, follow it and store the report.
 
 Partner API contracts are still being agreed. Until then the bundled **Fake Sources** service imitates both partners over HTTP with synthetic data. Partner field names live only in `src/hiring_platform/sourcing/naukri.py`, `src/hiring_platform/sourcing/linkedin.py` and their Fake Sources counterparts, so the real contracts change those files and nothing else.
 
 ## Specification
 
-- [Requirements](.kiro/specs/sourcing-intake/requirements.md)
-- [Technical design](.kiro/specs/sourcing-intake/design.md)
-- [Implementation tasks](.kiro/specs/sourcing-intake/tasks.md) (all waves complete)
+- Phase A, sourcing intake: [requirements](.kiro/specs/sourcing-intake/requirements.md), [design](.kiro/specs/sourcing-intake/design.md), [tasks](.kiro/specs/sourcing-intake/tasks.md) (all waves complete)
+- Phase B, interview orchestration: [requirements](.kiro/specs/interview-orchestration/requirements.md), [design](.kiro/specs/interview-orchestration/design.md), [tasks](.kiro/specs/interview-orchestration/tasks.md) (implementation complete; test wave deferred to the end-to-end pass)
 
 ## How it works
 
@@ -29,6 +28,22 @@ forward_application: build + validate against the vendored Outreach schema,
 store the exact bytes, POST with Idempotency-Key hp-app-{id}-v{n}
    ▼
 Outreach Service POST /v1/outreach-records  -> forwarded (outreach_record_id stored)
+```
+
+Phase B picks up when the Outreach Service books the interview:
+
+```
+Outreach Service --signed downstream-status-v1--> POST /v1/tenants/{tenant}/outreach/status-events
+   │  HMAC over "{timestamp}.{body}" (ISO-8601 timestamp, 5 min window); stored once per event_id
+   ▼
+process_outreach_event (outbox): interview.scheduled -> GET /v1/outreach-records/{id}/handoff
+   │  map outreach_record_id -> application/candidate/job; new confirmed slot supersedes
+   │  an unstarted interview; interview.unscheduled cancels it
+   ▼
+interviews (worker loop "interview_scheduler", leased rows):
+   starts_at - lead time: re-fetch handoff, Interview Agent prepare (local JD + profile text + CV)
+   starts_at:             record "starting", then start (reconciled via status after a crash)
+   then:                  poll status -> completed -> poll report -> store report
 ```
 
 All side effects go through a transactional outbox with leased, fenced workers and the `retry-v1` policy. Every tenant table is under PostgreSQL row-level security.
@@ -70,6 +85,28 @@ curl -s -H "$KEY" -H "Content-Type: application/json" \
 ```
 
 Forwarding needs an Outreach Service. Point `OUTREACH_BASE_URL` and `OUTREACH_API_TOKEN` at one before `docker compose up` (default `http://host.docker.internal:8000/v1`); see "End-to-end with the Outreach Service" for a local one.
+
+### Interviews (Phase B)
+
+The worker runs the interview scheduler. By default it uses the in-process fake Interview Agent, which completes a started session after `LOCAL_INTERVIEW_AGENT_COMPLETE_AFTER_SECONDS` (60) and returns a synthetic report. Its sessions live in the worker's memory, so restarting the worker mid-interview fails that interview with `agent_session_lost`.
+
+To use a real Interview Agent:
+
+```bash
+INTERVIEW_AGENT_BACKEND=injected \
+INTERVIEW_AGENT_BASE_URL=http://host.docker.internal:8100 \
+INTERVIEW_AGENT_API_KEY=<agent key> \
+docker compose up --build
+```
+
+For the Outreach Service side, register a downstream subscription for the demo tenant whose endpoint is `http://<host reachable from Outreach>:8200/v1/tenants/00000000-0000-4000-8000-000000000001/outreach/status-events` and whose signing secret equals `OUTREACH_STATUS_WEBHOOK_SECRET` (default `dev-outreach-status-webhook-secret`), and give the platform a principal with the `downstream_service` role through `OUTREACH_DOWNSTREAM_TOKEN` (default `dev-outreach-downstream-token`). `scripts/e2e/outreach_local.py` does not set these up yet.
+
+```bash
+curl -s -H "$KEY" "http://127.0.0.1:8200/v1/jobs/<job-id>/interviews?state=completed"
+curl -s -H "$KEY" http://127.0.0.1:8200/v1/interviews/<interview-id>    # includes the report
+```
+
+Interview states: `scheduled` → `prepared` → `starting` → `in_progress` → `awaiting_report` → `completed`, or the terminal `failed` (with `failure_code`), `cancelled` (unscheduled) and `superseded` (rescheduled). Failure codes include `start_window_missed`, `agent_validation_failed`, `agent_session_failed`, `agent_session_lost`, `status_timeout`, `report_timeout` and the last transient error code once retries run out.
 
 ## Fake Sources
 
@@ -143,8 +180,31 @@ Settings use the `HIRING_PLATFORM_` prefix; see `.env.example` and `src/hiring_p
 | `naukri-api-key`, `linkedin-api-token` | partner API credentials |
 | `outreach-api-token` | bearer token for the Outreach Service (`upstream_system`, `outreach:write`) |
 | `webhook-{provider}-{tenant_id}` | per-tenant partner webhook secret |
+| `outreach-downstream-token` | bearer token for the Outreach handoff (`downstream_service` role) |
+| `outreach-status-webhook-{tenant_id}` | per-tenant secret that signs Outreach status events |
+| `interview-agent-api-key` | `X-API-Key` for the Interview Agent |
 
-Every external dependency has a `*_backend` setting (`local` or `injected`). In `staging` and `production` the service refuses to start with any `local` backend, with partner URLs that are not HTTPS or point at a local host (which keeps Fake Sources out), or with a non-HTTPS Outreach URL.
+Phase B settings (all with the `HIRING_PLATFORM_` prefix):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `OUTREACH_BASE_URL` | `http://127.0.0.1:8000/v1` | shared with Phase A; the handoff is `{base}/outreach-records/{id}/handoff` |
+| `OUTREACH_DOWNSTREAM_TOKEN_SECRET` | `outreach-downstream-token` | secret name of the handoff credential |
+| `INTERVIEW_AGENT_BACKEND` | `local` | `local` fake or `injected` HTTP adapter |
+| `INTERVIEW_AGENT_BASE_URL` | `http://127.0.0.1:8100` | agent routes are `{base}/api/interviews/...`; HTTPS in staging/production |
+| `INTERVIEW_AGENT_API_KEY_SECRET` | `interview-agent-api-key` | secret name of the agent key |
+| `INTERVIEW_AGENT_TIMEOUT_SECONDS` | 60 | per call; with `OUTREACH_TIMEOUT_SECONDS` it must stay below `WORKER_LEASE_SECONDS` |
+| `INTERVIEW_PREPARE_LEAD_MINUTES` | 10 | prepare this long before the slot |
+| `INTERVIEW_START_GRACE_MINUTES` | 15 | never start later than slot + grace |
+| `INTERVIEW_STATUS_POLL_SECONDS` / `INTERVIEW_REPORT_POLL_SECONDS` | 30 / 30 | poll intervals |
+| `INTERVIEW_OVERRUN_MINUTES` | 60 | fail a session still running at slot + duration + overrun |
+| `INTERVIEW_REPORT_TIMEOUT_MINUTES` | 60 | fail when no report arrives this long after completion |
+| `INTERVIEW_MAX_ATTEMPTS`, `INTERVIEW_RETRY_BASE_SECONDS`, `INTERVIEW_RETRY_CAP_SECONDS` | 5, 15, 300 | transient-failure backoff before the interview starts |
+| `LOCAL_INTERVIEW_AGENT_COMPLETE_AFTER_SECONDS` | 60 | fake agent only |
+
+The status-event receiver reuses `WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS` (300) and `WEBHOOK_MAX_BODY_BYTES`.
+
+Every external dependency has a `*_backend` setting (`local` or `injected`). In `staging` and `production` the service refuses to start with any `local` backend, with partner URLs that are not HTTPS or point at a local host (which keeps Fake Sources out), or with a non-HTTPS Outreach URL. `INTERVIEW_AGENT_BACKEND=local` (the fake agent) is refused there too, and the injected agent URL must be HTTPS.
 
 ## API overview
 
@@ -153,6 +213,8 @@ Every external dependency has a `*_backend` setting (`local` or `injected`). In 
 | Jobs | `POST/GET /v1/jobs`, `GET/PATCH /v1/jobs/{id}` (If-Match), `POST /v1/jobs/{id}/open`, `/close`, `PUT /v1/jobs/{id}/provider-refs` |
 | Sourcing | `POST/GET /v1/jobs/{id}/sourcing-queries`, `PATCH …/{qid}`, `POST …/{qid}/run`, `GET …/{qid}/runs` |
 | Webhooks | `POST /v1/tenants/{tenant_id}/sources/{provider}/webhooks` (HMAC) |
+| Outreach events | `POST /v1/tenants/{tenant_id}/outreach/status-events` (HMAC, ISO-8601 timestamp) |
+| Interviews | `GET /v1/jobs/{id}/interviews?state=`, `GET /v1/candidates/{id}/interviews`, `GET /v1/interviews/{id}` |
 | Candidates | `GET /v1/candidates`, `GET /v1/candidates/{id}`, `GET /v1/duplicate-flags`, `POST /v1/duplicate-flags/{id}/resolve` |
 | Applications | `GET/POST /v1/jobs/{id}/applications`, `GET /v1/applications/{id}`, `POST /v1/applications/{id}/override-match`, `POST /v1/applications/approve`, `POST /v1/applications/{id}/retry` |
 | Operator | `GET /v1/operator/status`, `/quarantine`, `/dead-letters`, `POST /v1/operator/providers/{p}/enable`, `/forwarding/resume` |
@@ -162,4 +224,4 @@ Interactive docs are at `/docs` outside production.
 
 ## Not in scope here
 
-Consuming the Outreach Service's scheduled-interview handoff, driving the Interview Agent and collecting interview results are Phase B and get their own spec.
+Scoring or acting on interview reports, sending results back to the Outreach Service (it has no route for that) and platform-initiated rescheduling are not covered by Phase A or Phase B.

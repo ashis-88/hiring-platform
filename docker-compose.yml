@@ -3,7 +3,9 @@
 #   docker compose up --build
 #
 # The Outreach_Service runs separately (see README, "End-to-end with the Outreach Service"); the
-# worker reaches it at OUTREACH_BASE_URL, by default the host's port 8000.
+# worker reaches it at OUTREACH_BASE_URL, by default the host's port 8000. The worker also runs
+# the interview scheduler; it uses the in-process fake Interview Agent unless
+# INTERVIEW_AGENT_BACKEND=injected points it at a real one (INTERVIEW_AGENT_BASE_URL).
 #
 # Every value below is a development value. Port 5434 avoids the Outreach_Service (5432) and
 # Interview Agent (5433) databases.
@@ -20,6 +22,17 @@ x-platform-env: &platform-env
   # Webhook secrets for the demo tenant 00000000-0000-4000-8000-000000000001.
   HIRING_PLATFORM_SECRET_WEBHOOK_NAUKRI_00000000_0000_4000_8000_000000000001: fake-naukri-webhook-secret
   HIRING_PLATFORM_SECRET_WEBHOOK_LINKEDIN_00000000_0000_4000_8000_000000000001: fake-linkedin-webhook-secret
+  # Phase B: Outreach downstream handoff and status events (demo tenant), and the Interview Agent.
+  HIRING_PLATFORM_SECRET_OUTREACH_DOWNSTREAM_TOKEN: ${OUTREACH_DOWNSTREAM_TOKEN:-dev-outreach-downstream-token}
+  HIRING_PLATFORM_SECRET_OUTREACH_STATUS_WEBHOOK_00000000_0000_4000_8000_000000000001: ${OUTREACH_STATUS_WEBHOOK_SECRET:-dev-outreach-status-webhook-secret}
+  # `local` = in-process fake agent; `injected` = HTTP agent at INTERVIEW_AGENT_BASE_URL.
+  HIRING_PLATFORM_INTERVIEW_AGENT_BACKEND: ${INTERVIEW_AGENT_BACKEND:-local}
+  HIRING_PLATFORM_INTERVIEW_AGENT_BASE_URL: ${INTERVIEW_AGENT_BASE_URL:-http://host.docker.internal:8100}
+  HIRING_PLATFORM_SECRET_INTERVIEW_AGENT_API_KEY: ${INTERVIEW_AGENT_API_KEY:-dev-interview-agent-key}
+  HIRING_PLATFORM_INTERVIEW_PREPARE_LEAD_MINUTES: ${INTERVIEW_PREPARE_LEAD_MINUTES:-10}
+  HIRING_PLATFORM_INTERVIEW_STATUS_POLL_SECONDS: ${INTERVIEW_STATUS_POLL_SECONDS:-30}
+  HIRING_PLATFORM_INTERVIEW_REPORT_POLL_SECONDS: ${INTERVIEW_REPORT_POLL_SECONDS:-30}
+  HIRING_PLATFORM_LOCAL_INTERVIEW_AGENT_COMPLETE_AFTER_SECONDS: ${LOCAL_INTERVIEW_AGENT_COMPLETE_AFTER_SECONDS:-60}
 
 services:
   postgres:

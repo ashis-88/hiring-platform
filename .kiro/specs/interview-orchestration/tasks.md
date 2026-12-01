@@ -36,11 +36,11 @@ Build Phase B in dependency waves. A wave starts only when every task in the pre
     - Leased claims with fenced settlement, prepare at lead time with handoff refresh, recorded start with status reconciliation, status polling, report retrieval, retry with backoff and jitter, timeouts and terminal failures, audit events; `interview_scheduler` periodic job and handler registration in the worker.
     - _Requirements: 4.8, 5.1–5.13_
 
-- [ ] 5. Wave 5: Recruiter API, configuration and docs
+- [x] 5. Wave 5: Recruiter API, configuration and docs
   - [x] 5.1 Implement the recruiter interview API
     - `InterviewService`; `GET /v1/jobs/{id}/interviews`, `GET /v1/candidates/{id}/interviews`, `GET /v1/interviews/{id}`.
     - _Requirements: 6.1–6.4_
-  - [ ] 5.2 Update configuration, compose and documentation
+  - [x] 5.2 Update configuration, compose and documentation
     - `.env.example`, `docker-compose.yml`, README (flow, API, settings, secrets, local runs with the fake or a real Interview Agent); final static gate.
     - _Requirements: 8.1, 8.4_
 
