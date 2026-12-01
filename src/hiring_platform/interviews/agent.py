@@ -4,7 +4,9 @@ The Interview Agent is a separate service. This module codes against its agreed 
 (every route takes ``X-API-Key``):
 
 ==========================================  ===============================================
-``POST /api/interviews/prepare``            ``{session_id, system_instruction, questions}``;
+``POST /api/interviews/prepare``            body includes ``behavior`` and
+                                            ``evaluation_criteria`` (both required);
+                                            ``{session_id, system_instruction, questions}``;
                                             400 ``{"detail": {"field", "message"}}``
 ``POST /api/interviews/{id}/start``         ``{"questions": null}`` -> ``{bot_id}``; 404 when
                                             the session is not prepared
@@ -25,7 +27,7 @@ was refused) and :class:`AgentUnavailableError` (no usable response; try again l
 
 import base64
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -41,6 +43,32 @@ from hiring_platform.security.secrets import SecretProviderPort
 
 API_KEY_HEADER = "X-API-Key"
 INTERVIEW_LANGUAGES: tuple[str, ...] = ("en",)
+QUESTION_KINDS: tuple[str, ...] = ("technical", "behavioral")
+DEFAULT_TIME_LIMIT_MINUTES = 30
+MIN_TIME_LIMIT_MINUTES, MAX_TIME_LIMIT_MINUTES = 1, 240
+DEFAULT_DIMENSIONS: tuple[str, ...] = ("Overall",)
+MAX_DIMENSIONS = 20
+SCORE_LOWER, SCORE_UPPER = 1, 5
+
+
+def interview_time_limit(duration_minutes: int) -> int:
+    """The slot length, clamped to what the agent accepts."""
+
+    return max(MIN_TIME_LIMIT_MINUTES, min(MAX_TIME_LIMIT_MINUTES, duration_minutes))
+
+
+def evaluation_dimensions(skill_names: Iterable[str]) -> tuple[str, ...]:
+    """One dimension per required skill (case-insensitively unique, at most 20), else Overall."""
+
+    seen: set[str] = set()
+    names: list[str] = []
+    for raw in skill_names:
+        name = raw.strip()
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            names.append(name)
+    return tuple(names[:MAX_DIMENSIONS]) or DEFAULT_DIMENSIONS
+
 
 AgentSessionState = Literal["prepared", "starting", "in_progress", "completed", "failed"]
 
@@ -104,6 +132,11 @@ class PrepareRequest:
     resume_file: ResumeFile | None
     meeting_link: str
     languages: tuple[str, ...] = INTERVIEW_LANGUAGES
+    # The agent requires ``behavior`` and ``evaluation_criteria``: the session length (whole
+    # minutes, 1-240) and the scored dimensions (1-20 unique names, scored 1-5).
+    time_limit_minutes: int = DEFAULT_TIME_LIMIT_MINUTES
+    dimensions: tuple[str, ...] = DEFAULT_DIMENSIONS
+    question_kinds: tuple[str, ...] = QUESTION_KINDS
 
     def to_json(self) -> dict[str, Any]:
         resume = None
@@ -120,6 +153,16 @@ class PrepareRequest:
             "resume_file": resume,
             "meeting_link": self.meeting_link,
             "languages": list(self.languages),
+            "behavior": {
+                "question_kinds": list(self.question_kinds),
+                "time_limit_minutes": self.time_limit_minutes,
+            },
+            "evaluation_criteria": {
+                "dimensions": [
+                    {"name": name, "scale_lower": SCORE_LOWER, "scale_upper": SCORE_UPPER}
+                    for name in self.dimensions
+                ]
+            },
         }
 
     def __repr__(self) -> str:

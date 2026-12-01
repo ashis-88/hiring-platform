@@ -218,6 +218,8 @@ async def test_full_lifecycle_respects_timing_and_stores_the_report(rig: Rig) ->
     assert request.job_description == "Build payment services in Java."
     assert "Skill: Java\nSkill: Spring Boot" in request.candidate_profile_text
     assert request.resume_file is None
+    # Agent behaviour from the slot; the seeded job has no skill requirements.
+    assert request.time_limit_minutes == 45 and request.dimensions == ("Overall",)
 
     rig.clock.advance(timedelta(minutes=5))
     assert await rig.run() == 0  # prepared rows wait for the slot start

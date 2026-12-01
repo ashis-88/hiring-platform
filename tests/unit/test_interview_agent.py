@@ -21,6 +21,8 @@ from hiring_platform.interviews.agent import (
     LocalInterviewAgent,
     PrepareRequest,
     ResumeFile,
+    evaluation_dimensions,
+    interview_time_limit,
     require_interview_agent,
     validate_interview_agent,
 )
@@ -86,6 +88,43 @@ async def test_prepare_sends_key_json_and_base64_resume() -> None:
     assert body["resume_file"]["filename"] == "cv.pdf"
     assert body["resume_file"]["content_type"] == "application/pdf"
     assert base64.b64decode(body["resume_file"]["data"]) == resume.data
+    # The agent requires both; the defaults are a 30-minute session scored on one dimension.
+    assert body["behavior"] == {
+        "question_kinds": ["technical", "behavioral"],
+        "time_limit_minutes": 30,
+    }
+    assert body["evaluation_criteria"] == {
+        "dimensions": [{"name": "Overall", "scale_lower": 1, "scale_upper": 5}]
+    }
+
+
+def test_prepare_body_carries_slot_length_and_skill_dimensions() -> None:
+    request = PrepareRequest(
+        candidate_id="c-1",
+        job_description="Build services.",
+        candidate_profile_text="profile",
+        resume_file=None,
+        meeting_link="https://meet.google.com/abc-defg-hij",
+        time_limit_minutes=interview_time_limit(45),
+        dimensions=evaluation_dimensions(["Java", " java ", "", "Spring Boot"]),
+    )
+    body = request.to_json()
+    assert body["behavior"]["time_limit_minutes"] == 45
+    assert [d["name"] for d in body["evaluation_criteria"]["dimensions"]] == [
+        "Java",
+        "Spring Boot",
+    ]
+
+
+@pytest.mark.parametrize(("duration", "limit"), [(0, 1), (1, 1), (45, 45), (240, 240), (600, 240)])
+def test_time_limit_is_clamped_to_the_agent_range(duration: int, limit: int) -> None:
+    assert interview_time_limit(duration) == limit
+
+
+def test_dimensions_default_and_cap() -> None:
+    assert evaluation_dimensions([]) == ("Overall",)
+    assert evaluation_dimensions(["  "]) == ("Overall",)
+    assert len(evaluation_dimensions([f"S{i}" for i in range(30)])) == 20
 
 
 async def test_prepare_without_resume_sends_null() -> None:

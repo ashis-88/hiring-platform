@@ -43,7 +43,7 @@ from hiring_platform.audit.audit import AuditOutcome
 from hiring_platform.config import Settings
 from hiring_platform.cv.profile_snapshot import SnapshotFacts, render_snapshot
 from hiring_platform.cv.storage import ObjectNotFoundError, ObjectStoragePort
-from hiring_platform.domain.enums import TERMINAL_INTERVIEW_STATES, InterviewState
+from hiring_platform.domain.enums import TERMINAL_INTERVIEW_STATES, InterviewState, SkillKind
 from hiring_platform.interviews.agent import (
     AgentAuthError,
     AgentNotFoundError,
@@ -54,6 +54,8 @@ from hiring_platform.interviews.agent import (
     PrepareRequest,
     ResumeFile,
     SessionStatus,
+    evaluation_dimensions,
+    interview_time_limit,
 )
 from hiring_platform.interviews.contracts import ScheduledHandoffV1
 from hiring_platform.interviews.handoff_client import OutreachHandoffPort
@@ -73,6 +75,7 @@ from hiring_platform.persistence.models import (
     CandidateSourceProfile,
     Interview,
     JobOpening,
+    JobSkillRequirement,
 )
 from hiring_platform.workers.notifier import queue_operator_notification
 
@@ -505,6 +508,16 @@ class InterviewScheduler:
                 )
             )
             cv_ref = (cv.object_key, cv.filename, cv.media_type) if cv is not None else None
+            required_skills = (
+                await session.scalars(
+                    select(JobSkillRequirement.name)
+                    .where(
+                        JobSkillRequirement.job_id == job.id,
+                        JobSkillRequirement.kind == SkillKind.REQUIRED.value,
+                    )
+                    .order_by(JobSkillRequirement.requirement_id)
+                )
+            ).all()
         profile_text = render_snapshot(
             SnapshotFacts(
                 full_name=candidate.full_name,
@@ -533,6 +546,8 @@ class InterviewScheduler:
             candidate_profile_text=profile_text,
             resume_file=resume,
             meeting_link=handoff.meet_url,
+            time_limit_minutes=interview_time_limit(claim.duration_minutes),
+            dimensions=evaluation_dimensions(required_skills),
         )
 
     # ----- prepared: record the start request, then start -----

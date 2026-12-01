@@ -170,7 +170,7 @@ Contract (all routes send `X-API-Key`):
 
 | Operation | Request | Response |
 |---|---|---|
-| prepare | `POST /api/interviews/prepare` `{candidate_id, job_description, candidate_profile_text, resume_file: {filename, content_type, data(base64)} or null, meeting_link, languages}` | `{session_id, system_instruction, questions}` |
+| prepare | `POST /api/interviews/prepare` `{candidate_id, job_description, candidate_profile_text, resume_file: {filename, content_type, data(base64)} or null, meeting_link, languages, behavior: {question_kinds, time_limit_minutes}, evaluation_criteria: {dimensions: [{name, scale_lower, scale_upper}]}}`; the agent requires `behavior` and `evaluation_criteria` (time limit = slot length clamped to 1-240; one 1-5 dimension per required skill, at most 20, else `Overall`) | `{session_id, system_instruction, questions}` |
 | start | `POST /api/interviews/{session_id}/start` `{"questions": null}` | `{bot_id}`; 404 when not prepared |
 | status | `GET /api/interviews/{session_id}/status` | `{session_id, state, bot_id, failure_reason}`; `state` in `prepared`, `starting`, `in_progress`, `completed`, `failed` |
 | report | `GET /api/interviews/{session_id}/report` | 404 until ready, then a JSON object |
