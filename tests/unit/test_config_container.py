@@ -33,6 +33,7 @@ def test_defaults_are_local() -> None:
         "operator_notifier_backend",
         "object_storage_backend",
         "source_api_backend",
+        "interview_agent_backend",
     )
 
 
@@ -61,6 +62,8 @@ def test_container_accepts_injected_backends_in_production() -> None:
         naukri_base_url="https://partner.naukri.example/v1",
         linkedin_base_url="https://api.linkedin.example/v2",
         outreach_base_url="https://outreach.example/v1",
+        interview_agent_backend="injected",
+        interview_agent_base_url="https://interview-agent.example",
     )
     container = ApplicationContainer(
         settings=settings,
@@ -92,6 +95,8 @@ def test_injected_sources_refuse_fake_or_insecure_urls(url: str) -> None:
         naukri_base_url=url,
         linkedin_base_url="https://api.linkedin.example/v2",
         outreach_base_url="https://outreach.example/v1",
+        interview_agent_backend="injected",
+        interview_agent_base_url="https://interview-agent.example",
     )
     with pytest.raises(SourceConfigurationError):
         ApplicationContainer(
@@ -125,6 +130,8 @@ def test_production_requires_https_outreach() -> None:
         naukri_base_url="https://partner.naukri.example/v1",
         linkedin_base_url="https://api.linkedin.example/v2",
         outreach_base_url="http://outreach.example/v1",
+        interview_agent_backend="injected",
+        interview_agent_base_url="https://interview-agent.example",
     )
     with pytest.raises(ContainerConfigurationError, match="https"):
         ApplicationContainer(

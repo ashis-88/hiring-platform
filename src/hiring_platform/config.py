@@ -70,6 +70,15 @@ class Settings(BaseSettings):
     outreach_token_secret: str = "outreach-api-token"
     outreach_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
 
+    # Interview Agent. `local` selects the in-process fake (local/test only); `injected` uses the
+    # HTTP adapter against `interview_agent_base_url` (HTTPS in staging/production). The API key is
+    # a secret name. Keep the timeout below `worker_lease_seconds`.
+    interview_agent_backend: Backend = "local"
+    interview_agent_base_url: str = "http://127.0.0.1:8100"
+    interview_agent_api_key_secret: str = "interview-agent-api-key"
+    interview_agent_timeout_seconds: float = Field(default=60.0, gt=0, le=300)
+    local_interview_agent_complete_after_seconds: float = Field(default=60.0, ge=0, le=86400)
+
     @field_validator("database_url")
     @classmethod
     def _require_psycopg_driver(cls, value: PostgresDsn) -> PostgresDsn:

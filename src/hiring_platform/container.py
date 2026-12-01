@@ -19,6 +19,7 @@ from hiring_platform.cv.storage import LocalFilesystemObjectStorage, ObjectStora
 from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS, SourceProvider
 from hiring_platform.forwarding.client import HttpOutreachClient, OutreachClientPort
 from hiring_platform.forwarding.service import ForwardingService, queue_if_auto
+from hiring_platform.interviews.agent import InterviewAgentPort, require_interview_agent
 from hiring_platform.jobs.service import JobService
 from hiring_platform.operations.service import OperatorService
 from hiring_platform.persistence.api_keys import DatabaseApiKeyStore
@@ -48,6 +49,7 @@ class ApplicationContainer:
     operator_notifier: OperatorNotifierPort | None = None
     object_storage: ObjectStoragePort | None = None
     outreach_client: OutreachClientPort | None = None
+    interview_agent_adapter: InterviewAgentPort | None = None
     authenticator: ApiKeyAuthenticator = field(init=False)
     jobs: JobService = field(init=False)
     sources: dict[SourceProvider, SourceProviderPort] = field(init=False)
@@ -59,7 +61,9 @@ class ApplicationContainer:
     forwarding: ForwardingService = field(init=False)
     operations: OperatorService = field(init=False)
     outreach: OutreachClientPort = field(init=False)
+    interview_agent: InterviewAgentPort = field(init=False)
     _outreach_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
+    _agent_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.settings.environment in PRODUCTION_LIKE_ENVIRONMENTS:
@@ -110,6 +114,11 @@ class ApplicationContainer:
                 secrets=self.secret_provider,
                 token_secret=self.settings.outreach_token_secret,
             )
+        selected_agent = require_interview_agent(
+            self.interview_agent_adapter, settings=self.settings, secrets=self.secret_provider
+        )
+        self.interview_agent = selected_agent.agent
+        self._agent_http = selected_agent.owned_client
         if self.operator_notifier is not None:
             self.notifier = self.operator_notifier
         elif self.settings.operator_notifier_backend == "local":
@@ -170,4 +179,6 @@ class ApplicationContainer:
             await self.http_client.aclose()
         if self._outreach_http is not None:
             await self._outreach_http.aclose()
+        if self._agent_http is not None:
+            await self._agent_http.aclose()
         await self.db.dispose()

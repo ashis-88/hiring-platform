@@ -16,7 +16,7 @@ Build Phase B in dependency waves. A wave starts only when every task in the pre
     - _Requirements: 7.1–7.3_
 
 - [ ] 2. Wave 2: Ports
-  - [ ] 2.1 Implement the Interview Agent port
+  - [x] 2.1 Implement the Interview Agent port
     - `InterviewAgentPort`, request and response models, error types, `HttpInterviewAgent` (httpx, timeouts, `X-API-Key` from the secret provider), `LocalInterviewAgent`, `validate_interview_agent`, `require_interview_agent`; settings and container wiring with fail-closed checks.
     - _Requirements: 5.2–5.8, 8.1–8.3_
   - [ ] 2.2 Implement the Outreach handoff client
