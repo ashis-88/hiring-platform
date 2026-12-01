@@ -135,4 +135,8 @@ def test_snapshot_is_labelled_and_deterministic() -> None:
     assert text.splitlines()[0] == (
         "Generated from portal profile (linkedin, naukri); not a candidate-supplied CV."
     )
-    assert "Skills: Java, AWS" in text and "B.Tech, VIT, 2018" in text
+    assert "Skills: Java, AWS" not in text and "B.Tech, VIT, 2018" in text
+    assert [line for line in text.splitlines() if line.startswith("Skill:")] == [
+        "Skill: Java",
+        "Skill: AWS",
+    ]
