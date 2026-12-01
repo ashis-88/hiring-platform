@@ -37,7 +37,9 @@ def _lines(person: Person) -> list[str]:
     for job in person.jobs:
         end = "Present" if job.end is None else f"{job.end[1]:02d}/{job.end[0]}"
         lines.append(f"- {job.title}, {job.company} ({job.start[1]:02d}/{job.start[0]} - {end})")
-    lines += ["", "Skills: " + ", ".join(person.skills), "", "Education"]
+    # One ``Skill: <name>`` line per skill, the form the Outreach_Service's local CV extractor
+    # recognizes.
+    lines += ["", "Skills", *(f"Skill: {skill}" for skill in person.skills), "", "Education"]
     for degree, institute, year in person.education:
         lines.append(f"- {degree}, {institute}, {year}")
     return lines

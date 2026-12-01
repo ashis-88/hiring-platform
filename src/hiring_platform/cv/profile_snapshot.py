@@ -47,7 +47,10 @@ def render_snapshot(facts: SnapshotFacts) -> bytes:
     if facts.notice_period_days is not None:
         lines.append(f"Notice period: {facts.notice_period_days} days")
     if facts.skills:
-        lines.append("Skills: " + ", ".join(facts.skills))
+        # One ``Skill: <name>`` line per skill: the Outreach_Service's local CV extractor reads
+        # ``label: value`` lines and recognizes only the singular ``skill`` label.
+        lines.append("Skills")
+        lines.extend(f"Skill: {skill}" for skill in facts.skills)
     if facts.education:
         lines.append("Education:")
         for entry in facts.education:
