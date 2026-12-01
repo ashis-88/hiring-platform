@@ -55,10 +55,10 @@ Build Phase B in dependency waves. A wave starts only when every task in the pre
     - **Property 7: Terminal states are final**
     - **Property 8: Skill lines**
     - _Requirements: 1.2–1.7, 4.3, 4.5, 5.2, 5.3, 5.9, 5.11, 7.1, 7.2_
-  - [ ]* 6.2 Write integration tests
+  - [x]* 6.2 Write integration tests
     - Migration `0003` applies and downgrades, RLS on both tables, model/schema drift check, lease fencing in the scheduler, outbox command-type constraint.
     - _Requirements: 1.8, 4.5, 5.12_
-  - [ ]* 6.3 Write adapter contract tests
+  - [x]* 6.3 Write adapter contract tests
     - `HttpInterviewAgent` against an ASGI stub of the agreed Interview Agent contract; `HttpOutreachHandoffClient` against the Outreach_Service handoff route; signature verification against `sign_status_event` from the Outreach_Service checkout.
     - _Requirements: 1.2, 2.1–2.4, 5.2–5.8_
   - [ ]* 6.4 Run the end-to-end flow
