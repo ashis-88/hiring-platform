@@ -3,7 +3,9 @@
 The port returns the HTTP status and body for every response it receives and raises only when no
 response arrived (timeout, connection failure). Classifying the response is the forwarder's job.
 The HTTP adapter authenticates as the ``upstream_system`` principal with a bearer token fetched by
-name from the secret provider on every call, so a rotated token takes effect without a restart.
+name from the secret provider on every call, so a rotated token takes effect without a restart. With
+workload identity (V2 task 4.1) it sends a client-credentials access token with scope
+``candidate-engagement:intake.write`` instead; see ``security/workload_credentials.py``.
 """
 
 import json
@@ -15,6 +17,8 @@ from uuid import UUID, uuid4
 import httpx
 
 from hiring_platform.security.secrets import SecretProviderPort
+from hiring_platform.security.workload_credentials import OutboundCredential
+from hiring_platform.security.workload_identity import WorkloadTokenUnavailable
 
 
 class OutreachTransportError(Exception):
@@ -43,16 +47,27 @@ class HttpOutreachClient:
         base_url: str,
         secrets: SecretProviderPort,
         token_secret: str,
+        credential: OutboundCredential | None = None,
     ) -> None:
         self._client = client
         self._url = base_url.rstrip("/") + "/outreach-records"
         self._token: Callable[[], str] = lambda: secrets.get(token_secret).reveal()
+        # Workload identity (V2 task 4.1). Without one, the legacy static bearer token is sent.
+        self._credential = credential
+
+    async def _auth_headers(self) -> dict[str, str]:
+        if self._credential is None:
+            return {"Authorization": f"Bearer {self._token()}"}
+        try:
+            return await self._credential.headers()
+        except WorkloadTokenUnavailable as exc:
+            raise OutreachTransportError(f"workload_{exc.code}") from None
 
     async def submit(
         self, body: bytes, *, idempotency_key: str, correlation_id: UUID
     ) -> OutreachResponse:
         headers = {
-            "Authorization": f"Bearer {self._token()}",
+            **(await self._auth_headers()),
             "Content-Type": "application/json",
             "Idempotency-Key": idempotency_key,
             "X-Correlation-ID": str(correlation_id),
@@ -61,6 +76,8 @@ class HttpOutreachClient:
             response = await self._client.post(self._url, content=body, headers=headers)
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             raise OutreachTransportError(type(exc).__name__) from exc
+        if response.status_code == 401 and self._credential is not None:
+            self._credential.refused()
         try:
             parsed = response.json()
         except (ValueError, json.JSONDecodeError):

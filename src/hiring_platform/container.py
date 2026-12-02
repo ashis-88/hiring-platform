@@ -31,6 +31,10 @@ from hiring_platform.persistence.api_keys import DatabaseApiKeyStore
 from hiring_platform.persistence.database import Database
 from hiring_platform.security.api_keys import ApiKeyAuthenticator, ApiKeyStorePort
 from hiring_platform.security.secrets import SecretProviderPort, require_secret_provider
+from hiring_platform.security.workload_credentials import (
+    WorkloadComponents,
+    build_workload_components,
+)
 from hiring_platform.sourcing.factory import build_sources
 from hiring_platform.sourcing.ports import SourceProviderPort
 from hiring_platform.sourcing.queries import SourcingQueryService
@@ -70,6 +74,7 @@ class ApplicationContainer:
     interview_agent: InterviewAgentPort = field(init=False)
     outreach_handoff: OutreachHandoffPort = field(init=False)
     interviews: InterviewService = field(init=False)
+    workload: WorkloadComponents = field(init=False)
     _outreach_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
     _agent_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
     _handoff_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
@@ -91,6 +96,9 @@ class ApplicationContainer:
         self.authenticator = ApiKeyAuthenticator(
             self.api_key_store or DatabaseApiKeyStore(self.database)
         )
+        # Workload identity (V2 task 4.1): outbound credentials per audience and the inbound
+        # token verifier. In ``oauth2`` mode no static cross-service key is ever read.
+        self.workload = build_workload_components(self.settings, self.secret_provider)
         self.http_client = self.http_client or httpx.AsyncClient(
             timeout=httpx.Timeout(self.settings.provider_timeout_seconds),
             follow_redirects=False,
@@ -123,6 +131,7 @@ class ApplicationContainer:
                 base_url=self.settings.outreach_base_url,
                 secrets=self.secret_provider,
                 token_secret=self.settings.outreach_token_secret,
+                credential=self.workload.outreach_intake,
             )
         if self.outreach_handoff_client is not None:
             self.outreach_handoff = self.outreach_handoff_client
@@ -140,9 +149,13 @@ class ApplicationContainer:
                 base_url=self.settings.outreach_base_url,
                 secrets=self.secret_provider,
                 token_secret=self.settings.outreach_downstream_token_secret,
+                credential=self.workload.outreach_handoff,
             )
         selected_agent = require_interview_agent(
-            self.interview_agent_adapter, settings=self.settings, secrets=self.secret_provider
+            self.interview_agent_adapter,
+            settings=self.settings,
+            secrets=self.secret_provider,
+            credential=self.workload.interview_agent,
         )
         self.interview_agent = selected_agent.agent
         self._agent_http = selected_agent.owned_client
@@ -199,6 +212,17 @@ class ApplicationContainer:
         except Exception as exc:  # noqa: BLE001
             logger.warning("readiness_storage_failed", extra={"exception_type": type(exc).__name__})
             checks["object_storage"] = "unavailable"
+        if self.workload.verifier is not None:
+            try:
+                async with asyncio.timeout(self.settings.readiness_timeout_seconds):
+                    await self.workload.verifier.probe()
+                checks["workload_identity"] = "ok"
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "readiness_workload_identity_failed",
+                    extra={"exception_type": type(exc).__name__},
+                )
+                checks["workload_identity"] = "unavailable"
         return checks
 
     async def close(self) -> None:
@@ -210,4 +234,5 @@ class ApplicationContainer:
             await self._agent_http.aclose()
         if self._handoff_http is not None:
             await self._handoff_http.aclose()
+        await self.workload.close()
         await self.db.dispose()

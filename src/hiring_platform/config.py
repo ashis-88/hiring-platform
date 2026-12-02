@@ -6,12 +6,22 @@ container refuses to start in staging or production while any backend is ``local
 """
 
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import Field, PostgresDsn, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PostgresDsn, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from hiring_platform import __version__
-from hiring_platform.domain.enums import Backend, Environment
+from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS, Backend, Environment
+
+
+class WorkloadClientPolicy(BaseModel):
+    """One calling workload this service accepts, and the scopes it may hold here."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    min_credential_version: int = Field(default=1, ge=1)
+    scopes: tuple[str, ...] = ()
 
 
 class Settings(BaseSettings):
@@ -97,6 +107,33 @@ class Settings(BaseSettings):
     interview_retry_base_seconds: float = Field(default=15.0, ge=1, le=600)
     interview_retry_cap_seconds: float = Field(default=300.0, ge=1, le=3600)
 
+    # Workload identity (V2 task 4.1; AI HRMS docs/workload-identity.md). ``static`` keeps the
+    # legacy keys above; ``dual`` sends OAuth2 client-credentials tokens, falls back to the static
+    # key when no token can be obtained, and accepts both inbound with every static use audited;
+    # ``oauth2`` uses tokens only. Staging and production refuse ``static``. The client secret or
+    # private key is a secret *name*, resolved through the secret provider on every token fetch.
+    workload_auth_mode: Literal["static", "dual", "oauth2"] = "static"
+    workload_issuer: str | None = None
+    workload_jwks_url: str | None = None
+    workload_token_endpoint: str | None = None
+    workload_client_id: str = Field(default="hiring-platform", min_length=1, max_length=255)
+    workload_audience: str = Field(default="hiring-platform", min_length=1, max_length=255)
+    workload_client_auth_method: Literal[
+        "client_secret_basic", "client_secret_post", "private_key_jwt"
+    ] = "client_secret_basic"
+    workload_client_secret_name: str = "workload-client-secret"
+    workload_private_key_secret_name: str = "workload-private-key"
+    workload_private_key_id: str | None = None
+    workload_private_key_algorithm: Literal["RS256", "PS256", "ES256"] = "RS256"
+    # Callers this service accepts: ``{"candidate-engagement": {"min_credential_version": 1,
+    # "scopes": ["hiring:status.write"]}}``. Raising a minimum revokes older credentials.
+    workload_allowed_clients: dict[str, WorkloadClientPolicy] = Field(default_factory=dict)
+    workload_leeway_seconds: int = Field(default=60, ge=0, le=300)
+    workload_max_token_lifetime_seconds: int = Field(default=3600, ge=60, le=86400)
+    workload_token_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    outreach_workload_audience: str = Field(default="candidate-engagement", min_length=1)
+    interview_agent_workload_audience: str = Field(default="interview-execution", min_length=1)
+
     @field_validator("database_url")
     @classmethod
     def _require_psycopg_driver(cls, value: PostgresDsn) -> PostgresDsn:
@@ -116,6 +153,43 @@ class Settings(BaseSettings):
                 "interview_agent_timeout_seconds + outreach_timeout_seconds must be below "
                 "worker_lease_seconds"
             )
+        # A token fetch (two attempts at most) can precede either call when the cache is cold.
+        if self.workload_auth_mode != "static" and (
+            self.interview_agent_timeout_seconds
+            + self.outreach_timeout_seconds
+            + 2 * self.workload_token_timeout_seconds
+            >= self.worker_lease_seconds
+        ):
+            raise ValueError(
+                "interview_agent_timeout_seconds + outreach_timeout_seconds + "
+                "2 * workload_token_timeout_seconds must be below worker_lease_seconds"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _workload_identity(self) -> "Settings":
+        production_like = self.environment in PRODUCTION_LIKE_ENVIRONMENTS
+        if self.workload_auth_mode == "static":
+            if production_like:
+                raise ValueError(
+                    "workload_auth_mode=static is refused in staging and production; "
+                    "use dual or oauth2"
+                )
+            return self
+        endpoints = {
+            "workload_issuer": self.workload_issuer,
+            "workload_jwks_url": self.workload_jwks_url,
+            "workload_token_endpoint": self.workload_token_endpoint,
+        }
+        missing = [name for name, value in endpoints.items() if not value]
+        if missing:
+            raise ValueError(
+                f"workload_auth_mode={self.workload_auth_mode} requires {', '.join(missing)}"
+            )
+        if production_like and not all(
+            str(value).startswith("https://") for value in endpoints.values()
+        ):
+            raise ValueError("workload identity endpoints must use https in staging and production")
         return self
 
     def local_backends(self) -> tuple[str, ...]:

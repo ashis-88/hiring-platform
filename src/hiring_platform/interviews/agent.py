@@ -1,7 +1,8 @@
 """Interview Agent port: prepare, start, status and report for one interview session.
 
 The Interview Agent is a separate service. This module codes against its agreed HTTP contract
-(every route takes ``X-API-Key``):
+(every route takes ``X-API-Key`` in workload ``static`` mode, or a client-credentials bearer token
+with ``interview-execution:session.*`` scopes in ``dual``/``oauth2`` mode, V2 task 4.1):
 
 ==========================================  ===============================================
 ``POST /api/interviews/prepare``            body includes ``behavior`` and
@@ -40,6 +41,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from hiring_platform.config import Settings
 from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS, Environment
 from hiring_platform.security.secrets import SecretProviderPort
+from hiring_platform.security.workload_credentials import OutboundCredential
+from hiring_platform.security.workload_identity import WorkloadTokenUnavailable
 
 API_KEY_HEADER = "X-API-Key"
 INTERVIEW_LANGUAGES: tuple[str, ...] = ("en",)
@@ -243,10 +246,21 @@ class HttpInterviewAgent:
         base_url: str,
         secrets: SecretProviderPort,
         api_key_secret: str,
+        credential: OutboundCredential | None = None,
     ) -> None:
         self._client = client
         self._base = base_url.rstrip("/") + "/api/interviews"
         self._api_key: Callable[[], str] = lambda: secrets.get(api_key_secret).reveal()
+        # Workload identity (V2 task 4.1). Without one, the legacy ``X-API-Key`` is sent.
+        self._credential = credential
+
+    async def _auth_headers(self) -> dict[str, str]:
+        if self._credential is None:
+            return {API_KEY_HEADER: self._api_key()}
+        try:
+            return await self._credential.headers()
+        except WorkloadTokenUnavailable as exc:
+            raise AgentUnavailableError(f"workload_{exc.code}") from None
 
     async def prepare(self, request: PrepareRequest) -> PreparedSession:
         response = await self._send("POST", "/prepare", request.to_json())
@@ -283,7 +297,7 @@ class HttpInterviewAgent:
         return body
 
     async def _send(self, method: str, path: str, body: dict[str, Any] | None) -> httpx.Response:
-        headers = {API_KEY_HEADER: self._api_key(), "Accept": "application/json"}
+        headers = {**(await self._auth_headers()), "Accept": "application/json"}
         try:
             if body is None:
                 response = await self._client.request(method, self._base + path, headers=headers)
@@ -297,6 +311,8 @@ class HttpInterviewAgent:
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             raise AgentUnavailableError(f"transport_{type(exc).__name__}") from exc
         if response.status_code in (401, 403):
+            if response.status_code == 401 and self._credential is not None:
+                self._credential.refused()
             raise AgentAuthError(response.status_code)
         if response.status_code == 429 or response.status_code >= 500:
             raise AgentUnavailableError(f"http_{response.status_code}")
@@ -427,7 +443,11 @@ class SelectedInterviewAgent:
 
 
 def require_interview_agent(
-    agent: InterviewAgentPort | None, *, settings: Settings, secrets: SecretProviderPort
+    agent: InterviewAgentPort | None,
+    *,
+    settings: Settings,
+    secrets: SecretProviderPort,
+    credential: OutboundCredential | None = None,
 ) -> SelectedInterviewAgent:
     """Select the Interview Agent adapter, failing closed.
 
@@ -461,6 +481,7 @@ def require_interview_agent(
             base_url=settings.interview_agent_base_url,
             secrets=secrets,
             api_key_secret=settings.interview_agent_api_key_secret,
+            credential=credential,
         ),
         client,
     )

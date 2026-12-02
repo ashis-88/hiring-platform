@@ -19,6 +19,8 @@ import httpx
 
 from hiring_platform.forwarding.client import OutreachTransportError
 from hiring_platform.security.secrets import SecretProviderPort
+from hiring_platform.security.workload_credentials import OutboundCredential
+from hiring_platform.security.workload_identity import WorkloadTokenUnavailable
 
 __all__ = [
     "HandoffResponse",
@@ -48,14 +50,25 @@ class HttpOutreachHandoffClient:
         base_url: str,
         secrets: SecretProviderPort,
         token_secret: str,
+        credential: OutboundCredential | None = None,
     ) -> None:
         self._client = client
         self._base = base_url.rstrip("/") + "/outreach-records"
         self._token: Callable[[], str] = lambda: secrets.get(token_secret).reveal()
+        # Workload identity (V2 task 4.1): scope ``candidate-engagement:handoff.read``.
+        self._credential = credential
+
+    async def _auth_headers(self) -> dict[str, str]:
+        if self._credential is None:
+            return {"Authorization": f"Bearer {self._token()}"}
+        try:
+            return await self._credential.headers()
+        except WorkloadTokenUnavailable as exc:
+            raise OutreachTransportError(f"workload_{exc.code}") from None
 
     async def fetch(self, outreach_record_id: UUID, *, correlation_id: UUID) -> HandoffResponse:
         headers = {
-            "Authorization": f"Bearer {self._token()}",
+            **(await self._auth_headers()),
             "Accept": "application/json",
             "X-Correlation-ID": str(correlation_id),
         }
@@ -64,6 +77,8 @@ class HttpOutreachHandoffClient:
             response = await self._client.get(url, headers=headers)
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             raise OutreachTransportError(type(exc).__name__) from exc
+        if response.status_code == 401 and self._credential is not None:
+            self._credential.refused()
         try:
             parsed = response.json()
         except (ValueError, json.JSONDecodeError):

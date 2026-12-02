@@ -59,6 +59,7 @@ from hiring_platform.interviews.agent import (
 )
 from hiring_platform.interviews.contracts import ScheduledHandoffV1
 from hiring_platform.interviews.handoff_client import OutreachHandoffPort
+from hiring_platform.security.workload_identity import acting_for_tenant
 from hiring_platform.interviews.handoffs import (
     ApplyResult,
     HandoffInvalidError,
@@ -365,7 +366,9 @@ class InterviewScheduler:
 
     async def _act_safely(self, claim: ClaimedInterview) -> None:
         try:
-            await self._act(claim)
+            # Outbound workload calls for this interview name its tenant (V2 task 4.1).
+            with acting_for_tenant(claim.tenant_id):
+                await self._act(claim)
         except _LeaseLost:
             logger.warning("interview_lease_lost", extra={"interview_id": str(claim.id)})
         except Exception as exc:  # noqa: BLE001 - one bad row must not stop the loop

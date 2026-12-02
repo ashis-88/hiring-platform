@@ -21,6 +21,7 @@ from datetime import timedelta
 from typing import Protocol
 from uuid import UUID
 
+from hiring_platform.security.workload_identity import acting_for_tenant
 from hiring_platform.workers.errors import (
     DeferCommand,
     PermanentCommandError,
@@ -110,7 +111,9 @@ class Worker:
     async def _run(self, command: ClaimedCommand, result: TickResult) -> None:
         handler = self.handlers[command.command_type]
         try:
-            await handler(command)
+            # Outbound workload calls made by the handler name this tenant (V2 task 4.1).
+            with acting_for_tenant(command.tenant_id):
+                await handler(command)
         except LeaseLostError:
             logger.warning("lease_lost", extra={"command_type": command.command_type.value})
         except DeferCommand as exc:
