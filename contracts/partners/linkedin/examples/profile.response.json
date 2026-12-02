@@ -1,0 +1,19 @@
+{
+  "_notice": "UNCERTIFIED — replace with partner-provided spec. Assumed response of contract linkedin.partner 0.1.0-uncertified, operation profile. Synthetic data only.",
+  "id": "LI-SYN-0001",
+  "firstName": "Synthetic",
+  "lastName": "Applicant",
+  "emailAddress": "applicant.one@example.com",
+  "phoneNumbers": [{"number": "+91 90000 00011", "type": "MOBILE"}],
+  "publicProfileUrl": "https://partner.example/in/synthetic-applicant",
+  "location": {"city": "Bengaluru", "country": "IN"},
+  "skills": [{"name": "Java"}, {"name": "Kubernetes"}],
+  "positions": [
+    {"title": "Backend Engineer", "companyName": "Example Cloud Ltd", "startDate": {"year": 2019, "month": 6}},
+    {"title": "Software Engineer", "companyName": "Example Systems Pvt Ltd", "startDate": {"year": 2016, "month": 7}, "endDate": {"year": 2019, "month": 5}}
+  ],
+  "educations": [{"degreeName": "B.E.", "schoolName": "Example College of Engineering", "endYear": 2016}],
+  "resumeAttachment": {"attachmentId": "LI-ATT-0001", "fileName": "applicant-one.pdf", "mimeType": "application/pdf"},
+  "jobPostingUrn": "urn:li:jobPosting:0000000001",
+  "lastModifiedAt": 1790000000000
+}

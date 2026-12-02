@@ -1,0 +1,134 @@
+{
+  "_notice": "UNCERTIFIED — replace with partner-provided spec. LinkedIn Talent Solutions APIs (Job Postings, Apply Connect, Recruiter System Connect) need partner approval and, for RSC, the customer's Recruiter Corporate licence (LD-13). Names that LinkedIn documents publicly are aligned with those docs (see documentation): the OAuth2 client-credentials token endpoint, POST /simpleJobPostings with x-restli-method batch_create and jobPostingOperationType, the per-element status in a 200 batch response, the X-LI-Signature webhook signature over 'hmacsha256=' + raw body, and the challengeCode/challengeResponse validation. Everything else (applicant notification body, candidate search, profile, attachments, reconciliation listings) is an assumption; those paths sit under /partner-spec-required/ and are deliberately not plausible real endpoints. Job postings also need the customer's integrationContext (from the Apply Connect onboarding widget), which this contract cannot supply yet.",
+  "contract_id": "linkedin.partner",
+  "version": "0.1.0-uncertified",
+  "provider": "linkedin",
+  "certification": {
+    "status": "uncertified",
+    "source": "assumed; public LinkedIn docs for auth, job posting and webhook signing",
+    "certified_at": null,
+    "evidence": null,
+    "notes": "Awaiting LinkedIn partner approval and the Apply Connect / RSC partner documentation. LinkedIn may not grant candidate search; if the agreement excludes it, set search to null and disable LinkedIn sourcing queries."
+  },
+  "documentation": [
+    "https://learn.microsoft.com/en-us/linkedin/shared/authentication/client-credentials-flow",
+    "https://learn.microsoft.com/en-us/linkedin/talent/job-postings/api/create-jobs",
+    "https://learn.microsoft.com/en-us/linkedin/talent/apply-connect/create-configure-customer-application?view=li-lts-2026-04",
+    "https://learn.microsoft.com/en-us/linkedin/shared/api-guide/webhook-validation"
+  ],
+  "auth": {
+    "kind": "oauth2_client_credentials",
+    "token_url": "https://www.linkedin.com/oauth/v2/accessToken",
+    "client_auth": "client_secret_post",
+    "scopes": [],
+    "token_refresh_skew_seconds": 120
+  },
+  "default_headers": {
+    "LinkedIn-Version": "202604",
+    "X-Restli-Protocol-Version": "2.0.0"
+  },
+  "search": {
+    "endpoint": {"method": "GET", "path": "/partner-spec-required/candidateSearch"},
+    "params": {
+      "keywords": "keywords",
+      "locations": "locations",
+      "min_years": "minYearsOfExperience",
+      "max_years": "maxYearsOfExperience"
+    },
+    "list_separator": ",",
+    "page_size": 25,
+    "pagination": {"kind": "offset", "start_param": "start", "count_param": "count", "total_path": "paging.total"},
+    "items_path": "elements",
+    "id_path": "id"
+  },
+  "profile": {
+    "endpoint": {"method": "GET", "path": "/partner-spec-required/candidates/{profile_id}"},
+    "fields": {
+      "source_profile_id": "id",
+      "first_name": "firstName",
+      "last_name": "lastName",
+      "emails": "emailAddress",
+      "phones": "phoneNumbers[].number",
+      "profile_url": "publicProfileUrl",
+      "current_location": "location.city",
+      "skills": "skills[].name",
+      "positions": {
+        "path": "positions",
+        "title": "title",
+        "employer": "companyName",
+        "start_year": "startDate.year",
+        "start_month": "startDate.month",
+        "end_year": "endDate.year",
+        "end_month": "endDate.month"
+      },
+      "education": {"path": "educations", "degree": "degreeName", "institute": "schoolName", "year": "endYear"},
+      "resume_id": "resumeAttachment.attachmentId",
+      "resume_filename": "resumeAttachment.fileName",
+      "resume_media_type": "resumeAttachment.mimeType",
+      "provider_job_ref": "jobPostingUrn",
+      "last_modified": "lastModifiedAt",
+      "last_modified_format": "epoch_millis"
+    }
+  },
+  "cv": {
+    "endpoint": {"method": "GET", "path": "/partner-spec-required/attachments/{resume_id}"}
+  },
+  "webhook": {
+    "signature_header": "x-li-signature",
+    "algorithm": "hmac-sha256",
+    "encoding": "hex",
+    "signature_prefix": "",
+    "signed_payload": "hmacsha256={body}",
+    "delivery_id_path": "notificationId",
+    "event_id_path": "notificationId",
+    "items_path": "applicants",
+    "item_profile_path": "candidate",
+    "item_job_ref_path": "jobPostingUrn",
+    "challenge": {
+      "query_param": "challengeCode",
+      "echo_field": "challengeCode",
+      "response_field": "challengeResponse"
+    }
+  },
+  "job_posts": {
+    "create": {
+      "endpoint": {"method": "POST", "path": "/simpleJobPostings", "headers": {"x-restli-method": "batch_create"}},
+      "constants": {"elements.0.jobPostingOperationType": "CREATE", "elements.0.listingType": "BASIC"}
+    },
+    "update": {
+      "endpoint": {"method": "POST", "path": "/simpleJobPostings", "headers": {"x-restli-method": "batch_create"}},
+      "constants": {"elements.0.jobPostingOperationType": "UPDATE", "elements.0.listingType": "BASIC"}
+    },
+    "close": {
+      "endpoint": {"method": "POST", "path": "/simpleJobPostings", "headers": {"x-restli-method": "batch_create"}},
+      "constants": {"elements.0.jobPostingOperationType": "CLOSE"}
+    },
+    "fields": {
+      "external_id": "elements.0.externalJobPostingId",
+      "title": "elements.0.title",
+      "description": "elements.0.description",
+      "company_name": "elements.0.companyName",
+      "location": "elements.0.location"
+    },
+    "provider_ref_path": "elements.0.id",
+    "status_path": "elements.0.status",
+    "async_statuses": ["202"],
+    "error_statuses": ["400", "401", "402", "403", "404", "409", "422", "500"]
+  },
+  "listings": {
+    "applicant": {
+      "endpoint": {"method": "GET", "path": "/partner-spec-required/jobApplications"},
+      "window_start_param": "modifiedAfter",
+      "window_end_param": "modifiedBefore",
+      "time_format": "epoch_millis",
+      "page_size": 100,
+      "pagination": {"kind": "offset", "start_param": "start", "count_param": "count", "total_path": "paging.total"},
+      "items_path": "elements",
+      "id_path": "candidateId",
+      "job_ref_path": "jobPostingUrn",
+      "last_modified_path": "lastModifiedAt",
+      "last_modified_format": "epoch_millis"
+    }
+  },
+  "quota": {"capacity": 100, "refill_per_minute": 60, "default_retry_after_seconds": 60}
+}

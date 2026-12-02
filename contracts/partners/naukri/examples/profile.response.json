@@ -1,0 +1,22 @@
+{
+  "_notice": "UNCERTIFIED — replace with partner-provided spec. Assumed response of contract naukri.partner 0.1.0-uncertified, operation profile. Synthetic data only.",
+  "candidate": {
+    "candidateId": "NK-SYN-0001",
+    "name": "Synthetic Candidate One",
+    "emails": ["candidate.one@example.com"],
+    "mobileNumbers": ["+91 90000 00001"],
+    "profileUrl": "https://partner.example/profiles/NK-SYN-0001",
+    "currentLocation": "Bengaluru",
+    "preferredLocations": ["Bengaluru", "Pune"],
+    "currentDesignation": "Senior Java Developer",
+    "currentEmployer": "Example Systems Pvt Ltd",
+    "keySkills": "Java, Spring Boot, Microservices, SQL",
+    "experience": {"years": 7, "months": 4},
+    "education": [{"degree": "B.Tech", "institute": "Example Institute of Technology", "passingYear": 2016}],
+    "noticePeriod": "30 days",
+    "expectedCtc": {"amount": 2800000, "currency": "INR"},
+    "resume": {"resumeId": "NK-RES-0001", "fileName": "candidate-one.pdf", "mimeType": "application/pdf"},
+    "jobId": "NK-JOB-SYN-1",
+    "lastModified": "2026-09-30T08:15:00Z"
+  }
+}

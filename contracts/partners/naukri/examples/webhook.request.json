@@ -1,0 +1,21 @@
+{
+  "_notice": "UNCERTIFIED — replace with partner-provided spec. Assumed applicant webhook body of contract naukri.partner 0.1.0-uncertified, signed with HMAC-SHA256 hex over '{x-naukri-timestamp}.{raw body}' in x-naukri-signature, with x-naukri-delivery-id. Synthetic data only.",
+  "eventId": "NK-EVT-SYN-0001",
+  "applications": [
+    {
+      "jobId": "NK-JOB-SYN-1",
+      "appliedAt": "2026-09-30T08:10:00Z",
+      "candidate": {
+        "candidateId": "NK-SYN-0001",
+        "name": "Synthetic Candidate One",
+        "emails": ["candidate.one@example.com"],
+        "mobileNumbers": ["+91 90000 00001"],
+        "currentLocation": "Bengaluru",
+        "keySkills": "Java, Spring Boot",
+        "experience": {"years": 7, "months": 4},
+        "resume": {"resumeId": "NK-RES-0001", "fileName": "candidate-one.pdf", "mimeType": "application/pdf"},
+        "lastModified": "2026-09-30T08:15:00Z"
+      }
+    }
+  ]
+}

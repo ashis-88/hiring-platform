@@ -1,13 +1,15 @@
-"""LinkedIn adapter for the interim partner contract (served today by Fake_Sources).
+"""LinkedIn adapter for the interim partner contract served by Fake_Sources. Local and test only.
 
-LinkedIn profiles carry no total-experience field, so the adapter passes positions through and
-normalization derives experience from their date ranges.
+The production LinkedIn connector is ``hiring_platform.connectors.linkedin``. LinkedIn profiles
+carry no total-experience field, so the adapter passes positions through and normalization derives
+experience from their date ranges.
 """
 
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from hiring_platform.connectors.ports import ConnectorDescriptor
 from hiring_platform.domain.enums import SourceProvider
 from hiring_platform.security.secrets import SecretProviderPort
 from hiring_platform.sourcing import mapping as m
@@ -55,6 +57,15 @@ def _education(entry: dict[str, Any]) -> Education:
 
 class LinkedInAdapter:
     provider = SourceProvider.LINKEDIN
+    # The Fake_Sources interim contract: the selector refuses it in staging and production.
+    descriptor = ConnectorDescriptor(
+        provider=SourceProvider.LINKEDIN,
+        kind="fake",
+        name="linkedin-interim-fake-sources",
+        contract_id="linkedin.interim",
+        contract_version="interim",
+        certification="uncertified",
+    )
 
     def __init__(
         self,

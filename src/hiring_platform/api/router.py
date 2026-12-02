@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from hiring_platform.api.routes import (
     applications,
     candidates,
+    connectors,
     health,
     interviews,
     jobs,
@@ -26,3 +27,4 @@ api_router.include_router(outreach_events.router)
 api_router.include_router(interviews.router)
 api_router.include_router(candidates.router)
 api_router.include_router(operator.router)
+api_router.include_router(connectors.router)

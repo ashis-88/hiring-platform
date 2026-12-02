@@ -1,0 +1,11 @@
+{
+  "_notice": "Shape from LinkedIn's published sample success response for POST /simpleJobPostings (a task per element, status 202): https://learn.microsoft.com/en-us/linkedin/talent/job-postings/api/create-jobs. Identifiers are synthetic.",
+  "elements": [
+    {
+      "location": "/simpleJobPostings/urn%3Ali%3AsimpleJobPostingTask%3A00000000-0000-4000-8000-0000000000bb",
+      "id": "urn:li:simpleJobPostingTask:00000000-0000-4000-8000-0000000000bb",
+      "entity": {"externalJobPostingId": "hp-00000000-0000-4000-8000-0000000000aa"},
+      "status": 202
+    }
+  ]
+}

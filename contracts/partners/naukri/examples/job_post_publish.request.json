@@ -1,0 +1,8 @@
+{
+  "_notice": "UNCERTIFIED — replace with partner-provided spec. Assumed request body of contract naukri.partner 0.1.0-uncertified, operation job_post_publish, as built from the contract's job_posts.fields. Synthetic data only.",
+  "referenceCode": "hp-00000000-0000-4000-8000-0000000000aa",
+  "title": "Senior Java Developer (synthetic)",
+  "jobDescription": "Synthetic job description used for contract fixtures.",
+  "companyName": "Example Systems Pvt Ltd",
+  "locations": ["Bengaluru"]
+}

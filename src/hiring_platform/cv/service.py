@@ -17,6 +17,7 @@ from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hiring_platform.applications.service import ApplicationService
+from hiring_platform.connectors.scope import tenant_scope
 from hiring_platform.cv.sniff import CVRejection, check_cv
 from hiring_platform.cv.storage import ObjectStoragePort, cv_object_key
 from hiring_platform.domain.enums import CVStatus, SourceProvider
@@ -62,7 +63,8 @@ class FetchCVHandler:
         declared: str | None = resume.declared_media_type
         rejection: CVRejection | None = None
         try:
-            downloaded = await self._sources[provider].download_resume(resume)
+            with tenant_scope(command.tenant_id):
+                downloaded = await self._sources[provider].download_resume(resume)
             content = downloaded.content
             declared = downloaded.content_type or declared
         except ProviderNotFoundError:

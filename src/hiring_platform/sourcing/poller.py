@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import insert, select, text, update
 
+from hiring_platform.connectors.scope import tenant_scope
 from hiring_platform.domain.enums import (
     JobStatus,
     SourceProvider,
@@ -168,6 +169,11 @@ class SourcingPoller:
         )
 
     async def execute(self, run: ClaimedRun) -> SourcingRunStatus:
+        # Partner connectors bill quota and resolve tenant-held credentials per tenant.
+        with tenant_scope(run.tenant_id):
+            return await self._execute(run)
+
+    async def _execute(self, run: ClaimedRun) -> SourcingRunStatus:
         adapter = self.sources[run.provider]
         cursor, received = run.cursor, run.received
         try:

@@ -1,0 +1,19 @@
+{
+  "_notice": "UNCERTIFIED — replace with partner-provided spec. The body shape is assumed. The signing follows LinkedIn's published scheme: X-LI-Signature = hex(HMAC-SHA256('hmacsha256=' + raw body, client secret)), no timestamp, de-duplicate by the notification id in the payload (https://learn.microsoft.com/en-us/linkedin/shared/api-guide/webhook-validation). Synthetic data only.",
+  "notificationId": "LI-NOTIF-SYN-0001",
+  "applicants": [
+    {
+      "jobPostingUrn": "urn:li:jobPosting:0000000001",
+      "candidate": {
+        "id": "LI-SYN-0001",
+        "firstName": "Synthetic",
+        "lastName": "Applicant",
+        "emailAddress": "applicant.one@example.com",
+        "phoneNumbers": [{"number": "+91 90000 00011"}],
+        "location": {"city": "Bengaluru"},
+        "resumeAttachment": {"attachmentId": "LI-ATT-0001", "fileName": "applicant-one.pdf", "mimeType": "application/pdf"},
+        "lastModifiedAt": 1790000000000
+      }
+    }
+  ]
+}

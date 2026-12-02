@@ -13,6 +13,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from hiring_platform import __version__
 from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS, Backend, Environment
+from hiring_platform.security.secrets import validate_secret_name
 
 
 class WorkloadClientPolicy(BaseModel):
@@ -73,6 +74,42 @@ class Settings(BaseSettings):
     provider_max_attempts: int = Field(default=5, ge=1, le=10)
     provider_backoff_base_seconds: float = Field(default=1.0, ge=0, le=60)
     provider_backoff_cap_seconds: float = Field(default=60.0, ge=0, le=600)
+
+    # Provider connectors (V2 task 13; docs/provider-connectors.md). With
+    # ``source_api_backend = "injected"`` the official partner connectors are built from these
+    # contract files; the bundled ones are UNCERTIFIED assumptions and production refuses them.
+    naukri_contract_path: str = "contracts/partners/naukri/naukri-partner.v0.contract.json"
+    linkedin_contract_path: str = "contracts/partners/linkedin/linkedin-partner.v0.contract.json"
+    # Partner credential secret names: ``{template}-v{version}``; ``{tenant_id}`` makes them
+    # tenant-held (LD-19). The value is the API key, or JSON (see connectors/credentials.py).
+    # Rotation: stage the next secret, set ``*_next_credential_version``, rotate at the partner,
+    # then promote. Both versions are accepted meanwhile.
+    naukri_credential_secret: str = "naukri-partner-{tenant_id}"
+    linkedin_credential_secret: str = "linkedin-partner-{tenant_id}"
+    naukri_credential_version: int = Field(default=1, ge=1, le=1000)
+    naukri_next_credential_version: int | None = Field(default=None, ge=1, le=1000)
+    linkedin_credential_version: int = Field(default=1, ge=1, le=1000)
+    linkedin_next_credential_version: int | None = Field(default=None, ge=1, le=1000)
+    # Partner webhook signing secrets, versioned the same way. (The Fake_Sources interim scheme
+    # keeps the unversioned ``webhook-{provider}-{tenant_id}``.)
+    naukri_webhook_secret: str = "webhook-naukri-{tenant_id}"
+    linkedin_webhook_secret: str = "webhook-linkedin-{tenant_id}"
+    naukri_webhook_secret_version: int = Field(default=1, ge=1, le=1000)
+    naukri_next_webhook_secret_version: int | None = Field(default=None, ge=1, le=1000)
+    linkedin_webhook_secret_version: int = Field(default=1, ge=1, le=1000)
+    linkedin_next_webhook_secret_version: int | None = Field(default=None, ge=1, le=1000)
+    # A partner 429 with a Retry-After up to this long is waited out inline; longer reschedules.
+    connector_max_inline_retry_after_seconds: float = Field(default=10.0, ge=0, le=120)
+    connector_health_window_minutes: int = Field(default=60, ge=5, le=1440)
+    connector_credential_expiry_warning_days: int = Field(default=14, ge=1, le=365)
+    connector_webhook_lag_warning_seconds: int = Field(default=900, ge=1, le=86400)
+    # Reconciliation: every interval, compare the provider's records changed in the last window
+    # with local records. Discrepancies are recorded for operators; nothing is deleted.
+    connector_reconciliation_interval_minutes: int = Field(default=360, ge=5, le=10080)
+    connector_reconciliation_window_hours: int = Field(default=24, ge=1, le=720)
+    # Records changed this close to the window edges are not reported as extra or missing.
+    connector_reconciliation_edge_minutes: int = Field(default=30, ge=0, le=1440)
+    connector_reconciliation_max_pages: int = Field(default=50, ge=1, le=1000)
 
     # Outreach_Service intake. The token is a secret name; the principal behind it must hold the
     # ``upstream_system`` role and ``outreach:write`` scope there.
@@ -190,6 +227,46 @@ class Settings(BaseSettings):
             str(value).startswith("https://") for value in endpoints.values()
         ):
             raise ValueError("workload identity endpoints must use https in staging and production")
+        return self
+
+    @model_validator(mode="after")
+    def _connector_credentials(self) -> "Settings":
+        templates = {
+            "naukri_credential_secret": self.naukri_credential_secret,
+            "linkedin_credential_secret": self.linkedin_credential_secret,
+            "naukri_webhook_secret": self.naukri_webhook_secret,
+            "linkedin_webhook_secret": self.linkedin_webhook_secret,
+        }
+        for name, template in templates.items():
+            try:
+                validate_secret_name(
+                    f"{template.format(tenant_id='00000000-0000-4000-8000-000000000000')}-v1"
+                )
+            except (KeyError, IndexError, ValueError) as exc:
+                raise ValueError(
+                    f"{name} must format to a secret name; only {{tenant_id}} may be used"
+                ) from exc
+        pairs = {
+            "naukri credential": (
+                self.naukri_credential_version,
+                self.naukri_next_credential_version,
+            ),
+            "linkedin credential": (
+                self.linkedin_credential_version,
+                self.linkedin_next_credential_version,
+            ),
+            "naukri webhook secret": (
+                self.naukri_webhook_secret_version,
+                self.naukri_next_webhook_secret_version,
+            ),
+            "linkedin webhook secret": (
+                self.linkedin_webhook_secret_version,
+                self.linkedin_next_webhook_secret_version,
+            ),
+        }
+        for name, (current, following) in pairs.items():
+            if following is not None and following == current:
+                raise ValueError(f"the next {name} version must differ from the current one")
         return self
 
     def local_backends(self) -> tuple[str, ...]:

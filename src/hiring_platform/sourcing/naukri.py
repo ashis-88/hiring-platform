@@ -1,7 +1,7 @@
-"""Naukri adapter for the interim partner contract (served today by Fake_Sources).
+"""Naukri adapter for the interim partner contract served by Fake_Sources. Local and test only.
 
-When the agreed partner contract arrives, this module and ``fake_sources/providers/naukri.py`` are
-the only code that changes.
+The production Naukri connector is ``hiring_platform.connectors.naukri``, driven by a partner
+contract file; this adapter and ``fake_sources/providers/naukri.py`` stay as the local fake.
 """
 
 from collections.abc import Callable
@@ -9,6 +9,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+from hiring_platform.connectors.ports import ConnectorDescriptor
 from hiring_platform.domain.enums import SourceProvider
 from hiring_platform.security.secrets import SecretProviderPort
 from hiring_platform.sourcing import mapping as m
@@ -47,6 +48,15 @@ def _parse_iso(value: str | None, key: str) -> datetime | None:
 
 class NaukriAdapter:
     provider = SourceProvider.NAUKRI
+    # The Fake_Sources interim contract: the selector refuses it in staging and production.
+    descriptor = ConnectorDescriptor(
+        provider=SourceProvider.NAUKRI,
+        kind="fake",
+        name="naukri-interim-fake-sources",
+        contract_id="naukri.interim",
+        contract_version="interim",
+        certification="uncertified",
+    )
 
     def __init__(
         self,

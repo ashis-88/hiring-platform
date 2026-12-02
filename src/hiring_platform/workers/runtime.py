@@ -5,6 +5,7 @@ import uuid
 from datetime import timedelta
 from uuid import UUID
 
+from hiring_platform.connectors.reconciliation import Reconciler
 from hiring_platform.container import ApplicationContainer
 from hiring_platform.cv.service import FetchCVHandler
 from hiring_platform.forwarding.service import ForwardApplicationHandler
@@ -23,6 +24,10 @@ async def _poll(poller: SourcingPoller, only_tenants: frozenset[UUID] | None) ->
 
 async def _schedule(scheduler: InterviewScheduler, only_tenants: frozenset[UUID] | None) -> None:
     await scheduler.run_due(only_tenants)
+
+
+async def _reconcile(reconciler: Reconciler, only_tenants: frozenset[UUID] | None) -> None:
+    await reconciler.run_due(only_tenants)
 
 
 async def _expire_slots(
@@ -78,6 +83,10 @@ def build_worker(
         batch_size=settings.worker_batch_size,
     )
     periodic.append(("interview_scheduler", lambda: _schedule(scheduler, only_tenants)))
+    # V2 task 13: provider-side reconciliation for partner connectors with a listing contract.
+    periodic.append(
+        ("connector_reconciliation", lambda: _reconcile(container.reconciler, only_tenants))
+    )
     return Worker(
         outbox,
         handlers,

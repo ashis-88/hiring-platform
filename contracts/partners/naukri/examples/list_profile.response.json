@@ -1,0 +1,7 @@
+{
+  "_notice": "UNCERTIFIED — replace with partner-provided spec. Assumed response of contract naukri.partner 0.1.0-uncertified, operation list_profile (reconciliation). Identifiers and timestamps only. Synthetic data only.",
+  "candidates": [
+    {"candidateId": "NK-SYN-0001", "lastModified": "2026-09-30T08:15:00Z"}
+  ],
+  "page": {"nextCursor": null}
+}

@@ -1,0 +1,7 @@
+{
+  "_notice": "UNCERTIFIED — replace with partner-provided spec. Assumed response of contract linkedin.partner 0.1.0-uncertified, operation list_applicant (reconciliation). Identifiers and timestamps only. Synthetic data only.",
+  "elements": [
+    {"candidateId": "LI-SYN-0001", "jobPostingUrn": "urn:li:jobPosting:0000000001", "lastModifiedAt": 1790000000000}
+  ],
+  "paging": {"start": 0, "count": 100, "total": 1}
+}

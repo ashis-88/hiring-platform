@@ -15,6 +15,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     DateTime,
+    Double,
     ForeignKey,
     Identity,
     Integer,
@@ -433,3 +434,124 @@ class AuditEvent(Base):
     details: Mapped[dict[str, Any]]
     correlation_id: Mapped[UUID]
     occurred_at: Mapped[datetime]
+
+
+# --- V2 task 13: provider connectors (migration 0004) ---
+
+
+class ConnectorQuotaBucket(Base):
+    __tablename__ = "connector_quota_buckets"
+
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(primary_key=True)
+    capacity: Mapped[int]
+    refill_per_minute: Mapped[float] = mapped_column(Double())
+    tokens: Mapped[float] = mapped_column(Double())
+    updated_at: Mapped[datetime]
+    blocked_until: Mapped[datetime | None]
+    requests_total: Mapped[int] = mapped_column(BigInteger())
+    rejected_total: Mapped[int] = mapped_column(BigInteger())
+    throttled_total: Mapped[int] = mapped_column(BigInteger())
+    last_retry_after_seconds: Mapped[float | None] = mapped_column(Double())
+    overridden_by: Mapped[str | None]
+    overridden_at: Mapped[datetime | None]
+
+
+class ConnectorHealth(Base):
+    __tablename__ = "connector_health"
+
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(primary_key=True)
+    window_started_at: Mapped[datetime]
+    window_requests: Mapped[int]
+    window_errors: Mapped[int]
+    consecutive_failures: Mapped[int]
+    last_success_at: Mapped[datetime | None]
+    last_failure_at: Mapped[datetime | None]
+    last_error_class: Mapped[str | None]
+    last_error_code: Mapped[str | None]
+    last_operation: Mapped[str | None]
+    credential_version: Mapped[int | None]
+    credential_expires_at: Mapped[datetime | None]
+    token_expires_at: Mapped[datetime | None]
+    rotation_pending: Mapped[bool]
+    last_webhook_received_at: Mapped[datetime | None]
+    last_webhook_lag_seconds: Mapped[float | None] = mapped_column(Double())
+    updated_at: Mapped[datetime]
+
+
+class ConnectorWebhookDelivery(Base):
+    __tablename__ = "connector_webhook_deliveries"
+
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(primary_key=True)
+    delivery_id: Mapped[str] = mapped_column(primary_key=True)
+    provider_event_id: Mapped[str | None]
+    signed_at: Mapped[datetime | None]
+    received_at: Mapped[datetime]
+    body_sha256: Mapped[str]
+    credential_version: Mapped[int | None]
+
+
+class ConnectorReconciliationRun(Base):
+    __tablename__ = "connector_reconciliation_runs"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    provider: Mapped[str]
+    subject: Mapped[str]
+    window_start: Mapped[datetime]
+    window_end: Mapped[datetime]
+    status: Mapped[str]
+    pages: Mapped[int]
+    provider_count: Mapped[int]
+    local_count: Mapped[int]
+    missing_locally: Mapped[int]
+    missing_at_provider: Mapped[int]
+    changed: Mapped[int]
+    error_class: Mapped[str | None]
+    error_code: Mapped[str | None]
+    correlation_id: Mapped[UUID]
+    started_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+
+
+class ConnectorDiscrepancy(Base):
+    __tablename__ = "connector_discrepancies"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    provider: Mapped[str]
+    subject: Mapped[str]
+    kind: Mapped[str]
+    subject_key: Mapped[str]
+    source_profile_id: Mapped[str]
+    provider_job_ref: Mapped[str | None]
+    details: Mapped[dict[str, Any]]
+    status: Mapped[str]
+    occurrences: Mapped[int]
+    first_run_id: Mapped[UUID]
+    last_run_id: Mapped[UUID]
+    first_seen_at: Mapped[datetime]
+    last_seen_at: Mapped[datetime]
+    resolved_by: Mapped[str | None]
+    resolved_at: Mapped[datetime | None]
+    resolution_note: Mapped[str | None]
+
+
+class ConnectorJobPost(Base):
+    __tablename__ = "connector_job_posts"
+
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(primary_key=True)
+    job_id: Mapped[UUID] = mapped_column(primary_key=True)
+    external_id: Mapped[str]
+    provider_job_ref: Mapped[str | None]
+    state: Mapped[str]
+    last_action: Mapped[str]
+    provider_status: Mapped[str | None]
+    content_sha256: Mapped[str | None]
+    last_error_class: Mapped[str | None]
+    last_error_code: Mapped[str | None]
+    synced_at: Mapped[datetime | None]
+    updated_at: Mapped[datetime]

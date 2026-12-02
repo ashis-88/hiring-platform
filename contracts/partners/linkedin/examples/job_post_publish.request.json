@@ -1,0 +1,14 @@
+{
+  "_notice": "Request body built from contract linkedin.partner 0.1.0-uncertified for POST /simpleJobPostings (x-restli-method: batch_create). Field names follow https://learn.microsoft.com/en-us/linkedin/talent/job-postings/api/create-jobs; the full required field set (integrationContext, listedAt, workplaceTypes, ...) is UNCERTIFIED — replace with partner-provided spec. Synthetic data only.",
+  "elements": [
+    {
+      "externalJobPostingId": "hp-00000000-0000-4000-8000-0000000000aa",
+      "title": "Senior Java Developer (synthetic)",
+      "description": "Synthetic job description used for contract fixtures.",
+      "companyName": "Example Systems Pvt Ltd",
+      "location": "Bengaluru",
+      "jobPostingOperationType": "CREATE",
+      "listingType": "BASIC"
+    }
+  ]
+}

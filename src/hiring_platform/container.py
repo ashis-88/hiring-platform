@@ -8,6 +8,7 @@ needs a real adapter.
 import asyncio
 import logging
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 
 import httpx
@@ -15,6 +16,14 @@ import httpx
 from hiring_platform.applications.service import ApplicationService
 from hiring_platform.candidates.service import CandidateService
 from hiring_platform.config import Settings
+from hiring_platform.connectors.health import ConnectorOperations
+from hiring_platform.connectors.job_posts import JobPostSyncService
+from hiring_platform.connectors.partner import PartnerConnector
+from hiring_platform.connectors.ports import ConnectorDescriptor
+from hiring_platform.connectors.reconciliation import Reconciler
+from hiring_platform.connectors.selector import health_window, require_source_connectors
+from hiring_platform.connectors.state import ConnectorStatePort, DatabaseConnectorState
+from hiring_platform.connectors.webhooks import WebhookVerifierPort
 from hiring_platform.cv.storage import LocalFilesystemObjectStorage, ObjectStoragePort
 from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS, SourceProvider
 from hiring_platform.forwarding.client import HttpOutreachClient, OutreachClientPort
@@ -35,7 +44,6 @@ from hiring_platform.security.workload_credentials import (
     WorkloadComponents,
     build_workload_components,
 )
-from hiring_platform.sourcing.factory import build_sources
 from hiring_platform.sourcing.ports import SourceProviderPort
 from hiring_platform.sourcing.queries import SourcingQueryService
 from hiring_platform.workers.notifier import LogOperatorNotifier, OperatorNotifierPort
@@ -60,6 +68,7 @@ class ApplicationContainer:
     outreach_client: OutreachClientPort | None = None
     interview_agent_adapter: InterviewAgentPort | None = None
     outreach_handoff_client: OutreachHandoffPort | None = None
+    connector_state_adapter: ConnectorStatePort | None = None
     authenticator: ApiKeyAuthenticator = field(init=False)
     jobs: JobService = field(init=False)
     sources: dict[SourceProvider, SourceProviderPort] = field(init=False)
@@ -75,6 +84,12 @@ class ApplicationContainer:
     outreach_handoff: OutreachHandoffPort = field(init=False)
     interviews: InterviewService = field(init=False)
     workload: WorkloadComponents = field(init=False)
+    connector_state: ConnectorStatePort = field(init=False)
+    webhook_verifiers: dict[SourceProvider, WebhookVerifierPort] = field(init=False)
+    connector_descriptors: dict[SourceProvider, ConnectorDescriptor] = field(init=False)
+    connector_operations: ConnectorOperations = field(init=False)
+    reconciler: Reconciler = field(init=False)
+    job_posts: JobPostSyncService = field(init=False)
     _outreach_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
     _agent_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
     _handoff_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
@@ -103,9 +118,40 @@ class ApplicationContainer:
             timeout=httpx.Timeout(self.settings.provider_timeout_seconds),
             follow_redirects=False,
         )
-        self.sources = self.source_adapters or build_sources(
-            self.settings, self.secret_provider, self.http_client
+        # Provider connectors (V2 task 13): official partner connectors for ``injected``, the
+        # Fake_Sources interim adapters for ``local``; fakes are refused in staging/production.
+        self.connector_state = self.connector_state_adapter or DatabaseConnectorState(
+            self.database, health_window=health_window(self.settings)
         )
+        connectors = require_source_connectors(
+            self.settings,
+            self.secret_provider,
+            self.http_client,
+            state=self.connector_state,
+            injected=self.source_adapters if self.source_adapters else None,
+        )
+        self.sources = connectors.sources
+        self.webhook_verifiers = connectors.webhook_verifiers
+        self.connector_descriptors = connectors.descriptors
+        self.connector_operations = ConnectorOperations(
+            self.database,
+            self.settings,
+            connectors.descriptors,
+            {
+                provider: adapter.contract.quota
+                for provider, adapter in connectors.sources.items()
+                if isinstance(adapter, PartnerConnector)
+            },
+        )
+        self.reconciler = Reconciler(
+            self.database,
+            self.sources,
+            interval=timedelta(minutes=self.settings.connector_reconciliation_interval_minutes),
+            window=timedelta(hours=self.settings.connector_reconciliation_window_hours),
+            edge=timedelta(minutes=self.settings.connector_reconciliation_edge_minutes),
+            max_pages=self.settings.connector_reconciliation_max_pages,
+        )
+        self.job_posts = JobPostSyncService(self.database, self.sources)
         self.applications = ApplicationService(self.database, after_evaluation=[queue_if_auto])
         self.jobs = JobService(self.database, change_listeners=[self.applications.job_changed])
         self.candidates = CandidateService(

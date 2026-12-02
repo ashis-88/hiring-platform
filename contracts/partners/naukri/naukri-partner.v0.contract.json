@@ -1,0 +1,129 @@
+{
+  "_notice": "UNCERTIFIED — replace with partner-provided spec. Naukri (Info Edge) publishes no partner API specification; the RMS/Resdex partner contract is issued only under a commercial agreement (LD-13). Every path, parameter, header and field below is an assumption made so the connector can be built and certified. Paths under /partner-spec-required/ are deliberately not plausible real endpoints. Replace this file with the partner-provided contract, run the certification harness, and set certification.status to certified with the evidence.",
+  "contract_id": "naukri.partner",
+  "version": "0.1.0-uncertified",
+  "provider": "naukri",
+  "certification": {
+    "status": "uncertified",
+    "source": "assumed",
+    "certified_at": null,
+    "evidence": null,
+    "notes": "Awaiting the Info Edge employer/partner API contract. Auth may be API key or OAuth2 client credentials; this file assumes an API key."
+  },
+  "documentation": [],
+  "auth": {
+    "kind": "api_key",
+    "api_key_header": "X-Api-Key",
+    "api_key_prefix": ""
+  },
+  "default_headers": {},
+  "search": {
+    "endpoint": {"method": "GET", "path": "/partner-spec-required/resdex/candidates/search"},
+    "params": {
+      "keywords": "keywords",
+      "locations": "locations",
+      "min_years": "minExperienceYears",
+      "max_years": "maxExperienceYears"
+    },
+    "list_separator": ",",
+    "page_size": 20,
+    "page_size_param": "pageSize",
+    "pagination": {"kind": "cursor", "cursor_param": "cursor", "next_cursor_path": "page.nextCursor"},
+    "items_path": "results",
+    "id_path": "candidateId"
+  },
+  "profile": {
+    "endpoint": {"method": "GET", "path": "/partner-spec-required/resdex/candidates/{profile_id}"},
+    "envelope_path": "candidate",
+    "fields": {
+      "source_profile_id": "candidateId",
+      "full_name": "name",
+      "emails": "emails",
+      "phones": "mobileNumbers",
+      "profile_url": "profileUrl",
+      "current_location": "currentLocation",
+      "preferred_locations": "preferredLocations",
+      "current_title": "currentDesignation",
+      "current_employer": "currentEmployer",
+      "skills": "keySkills",
+      "skills_separator": ",",
+      "experience_years": "experience.years",
+      "experience_months": "experience.months",
+      "education": {"path": "education", "degree": "degree", "institute": "institute", "year": "passingYear"},
+      "notice_period_text": "noticePeriod",
+      "compensation_amount": "expectedCtc.amount",
+      "compensation_currency": "expectedCtc.currency",
+      "compensation_default_currency": "INR",
+      "resume_id": "resume.resumeId",
+      "resume_filename": "resume.fileName",
+      "resume_media_type": "resume.mimeType",
+      "provider_job_ref": "jobId",
+      "last_modified": "lastModified",
+      "last_modified_format": "iso8601"
+    }
+  },
+  "cv": {
+    "endpoint": {"method": "GET", "path": "/partner-spec-required/resdex/resumes/{resume_id}"}
+  },
+  "webhook": {
+    "signature_header": "x-naukri-signature",
+    "timestamp_header": "x-naukri-timestamp",
+    "delivery_id_header": "x-naukri-delivery-id",
+    "algorithm": "hmac-sha256",
+    "encoding": "hex",
+    "signature_prefix": "",
+    "signed_payload": "{timestamp}.{body}",
+    "timestamp_format": "unix_seconds",
+    "event_id_path": "eventId",
+    "items_path": "applications",
+    "item_profile_path": "candidate",
+    "item_job_ref_path": "jobId"
+  },
+  "job_posts": {
+    "create": {"endpoint": {"method": "POST", "path": "/partner-spec-required/rms/jobs"}},
+    "update": {"endpoint": {"method": "PUT", "path": "/partner-spec-required/rms/jobs/{provider_job_ref}"}},
+    "close": {"endpoint": {"method": "POST", "path": "/partner-spec-required/rms/jobs/{provider_job_ref}/close"}},
+    "fields": {
+      "external_id": "referenceCode",
+      "title": "title",
+      "description": "jobDescription",
+      "company_name": "companyName",
+      "location": "locations.0"
+    },
+    "provider_ref_path": "jobId",
+    "status_path": "status",
+    "async_statuses": ["PENDING_REVIEW"],
+    "error_statuses": ["REJECTED"]
+  },
+  "listings": {
+    "applicant": {
+      "endpoint": {"method": "GET", "path": "/partner-spec-required/rms/applications"},
+      "window_start_param": "modifiedFrom",
+      "window_end_param": "modifiedTo",
+      "time_format": "iso8601",
+      "page_size": 100,
+      "page_size_param": "pageSize",
+      "pagination": {"kind": "cursor", "cursor_param": "cursor", "next_cursor_path": "page.nextCursor"},
+      "items_path": "applications",
+      "id_path": "candidateId",
+      "job_ref_path": "jobId",
+      "last_modified_path": "modifiedAt",
+      "last_modified_format": "iso8601"
+    },
+    "profile": {
+      "endpoint": {"method": "GET", "path": "/partner-spec-required/resdex/candidates/changes"},
+      "window_start_param": "modifiedFrom",
+      "window_end_param": "modifiedTo",
+      "time_format": "iso8601",
+      "page_size": 100,
+      "page_size_param": "pageSize",
+      "pagination": {"kind": "cursor", "cursor_param": "cursor", "next_cursor_path": "page.nextCursor"},
+      "items_path": "candidates",
+      "id_path": "candidateId",
+      "last_modified_path": "lastModified",
+      "last_modified_format": "iso8601"
+    }
+  },
+  "quota": {"capacity": 60, "refill_per_minute": 30, "default_retry_after_seconds": 60},
+  "health_probe": {"method": "GET", "path": "/partner-spec-required/ping"}
+}

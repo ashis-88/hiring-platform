@@ -1,0 +1,8 @@
+{
+  "_notice": "UNCERTIFIED — replace with partner-provided spec. Assumed response of contract linkedin.partner 0.1.0-uncertified, operation search (LinkedIn may not offer candidate search to partners). Synthetic data only.",
+  "elements": [
+    {"id": "LI-SYN-0001"},
+    {"id": "LI-SYN-0002"}
+  ],
+  "paging": {"start": 0, "count": 25, "total": 2}
+}

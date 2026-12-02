@@ -1,0 +1,5 @@
+{
+  "_notice": "Shape from LinkedIn's published client-credentials flow (expires_in may be a string): https://learn.microsoft.com/en-us/linkedin/shared/authentication/client-credentials-flow. The token value is synthetic.",
+  "access_token": "SYNTHETIC-TOKEN-NOT-REAL",
+  "expires_in": "1800"
+}

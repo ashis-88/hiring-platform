@@ -4,6 +4,8 @@ The upstream system for the Candidate Outreach Scheduling Service. It takes cand
 
 Partner API contracts are still being agreed. Until then the bundled **Fake Sources** service imitates both partners over HTTP with synthetic data. Partner field names live only in `src/hiring_platform/sourcing/naukri.py`, `src/hiring_platform/sourcing/linkedin.py` and their Fake Sources counterparts, so the real contracts change those files and nothing else.
 
+**Provider connectors (V2 task 13).** With `HIRING_PLATFORM_SOURCE_API_BACKEND=injected` the service uses the official partner connectors in `src/hiring_platform/connectors/`, driven by versioned contract files under `contracts/partners/`. The bundled contract files are **UNCERTIFIED** assumptions until Naukri and LinkedIn provide their partner specifications; production refuses them, and staging and production refuse Fake Sources. Webhook replay protection, per-tenant quota, credential rotation, reconciliation, operator health and the certification harness are described in [docs/provider-connectors.md](docs/provider-connectors.md).
+
 ## Specification
 
 - Phase A, sourcing intake: [requirements](.kiro/specs/sourcing-intake/requirements.md), [design](.kiro/specs/sourcing-intake/design.md), [tasks](.kiro/specs/sourcing-intake/tasks.md) (all waves complete)
@@ -252,6 +254,7 @@ Every external dependency has a `*_backend` setting (`local` or `injected`). In 
 | Candidates | `GET /v1/candidates`, `GET /v1/candidates/{id}`, `GET /v1/duplicate-flags`, `POST /v1/duplicate-flags/{id}/resolve` |
 | Applications | `GET/POST /v1/jobs/{id}/applications`, `GET /v1/applications/{id}`, `POST /v1/applications/{id}/override-match`, `POST /v1/applications/approve`, `POST /v1/applications/{id}/retry` |
 | Operator | `GET /v1/operator/status`, `/quarantine`, `/dead-letters`, `POST /v1/operator/providers/{p}/enable`, `/forwarding/resume` |
+| Connectors | `GET /v1/operator/connectors/health`, `PUT …/connectors/{p}/quota`, `GET …/connectors/discrepancies`, `POST …/discrepancies/{id}/resolve`, `POST …/connectors/{p}/reconcile`, `GET/POST /v1/jobs/{id}/provider-posts[/{p}]` |
 | Health | `GET /v1/health/live`, `/ready` |
 
 Interactive docs are at `/docs` outside production.
