@@ -83,3 +83,5 @@ def _actor_for(*roles: Role) -> Callable[..., Awaitable[Actor]]:
 RecruiterActor = Annotated[Actor, Depends(_actor_for(Role.RECRUITER))]
 OperatorActor = Annotated[Actor, Depends(_actor_for(Role.OPERATOR))]
 StaffActor = Annotated[Actor, Depends(_actor_for(Role.RECRUITER, Role.OPERATOR))]
+# Privacy and data-governance routes (V2 task 12): admin only.
+AdminActor = Annotated[Actor, Depends(_actor_for(Role.ADMIN))]

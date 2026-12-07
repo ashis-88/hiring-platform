@@ -38,6 +38,9 @@ from hiring_platform.jobs.service import JobService
 from hiring_platform.operations.service import OperatorService
 from hiring_platform.persistence.api_keys import DatabaseApiKeyStore
 from hiring_platform.persistence.database import Database
+from hiring_platform.privacy.service import PrivacyService
+from hiring_platform.protection.keys import KeyWrapperPort, require_key_wrapper
+from hiring_platform.protection.service import DataProtection
 from hiring_platform.security.api_keys import ApiKeyAuthenticator, ApiKeyStorePort
 from hiring_platform.security.secrets import SecretProviderPort, require_secret_provider
 from hiring_platform.security.workload_credentials import (
@@ -69,7 +72,11 @@ class ApplicationContainer:
     interview_agent_adapter: InterviewAgentPort | None = None
     outreach_handoff_client: OutreachHandoffPort | None = None
     connector_state_adapter: ConnectorStatePort | None = None
+    # V2 task 12: the managed KMS adapter that wraps tenant keys (``key_wrapper_backend=injected``).
+    key_wrapper: KeyWrapperPort | None = None
     authenticator: ApiKeyAuthenticator = field(init=False)
+    protection: DataProtection = field(init=False)
+    privacy: PrivacyService = field(init=False)
     jobs: JobService = field(init=False)
     sources: dict[SourceProvider, SourceProviderPort] = field(init=False)
     applications: ApplicationService = field(init=False)
@@ -108,6 +115,23 @@ class ApplicationContainer:
             backend=self.settings.secret_provider_backend,
             environment=self.settings.environment,
         )
+        # Envelope encryption (V2 task 12): every tenant transaction of this database carries it.
+        # A database that already has one (shared by tests and the e2e harness) keeps it unless a
+        # key wrapper is injected explicitly.
+        existing_protection = self.database.protection
+        if self.key_wrapper is None and existing_protection is not None:
+            self.protection = existing_protection
+        else:
+            self.protection = DataProtection(
+                require_key_wrapper(
+                    self.key_wrapper,
+                    backend=self.settings.key_wrapper_backend,
+                    environment=self.settings.environment,
+                    secrets=self.secret_provider,
+                    kek_secret=self.settings.data_kek_secret,
+                )
+            )
+            self.database.protection = self.protection
         self.authenticator = ApiKeyAuthenticator(
             self.api_key_store or DatabaseApiKeyStore(self.database)
         )
@@ -221,6 +245,7 @@ class ApplicationContainer:
             )
         else:
             raise ContainerConfigurationError("object_storage_backend is injected but none given")
+        self.privacy = PrivacyService(self.database, self.storage)
 
     @property
     def db(self) -> Database:
@@ -252,6 +277,14 @@ class ApplicationContainer:
         except Exception as exc:  # noqa: BLE001
             logger.warning("readiness_secrets_failed", extra={"exception_type": type(exc).__name__})
             checks["secret_provider"] = "unavailable"
+        try:
+            self.protection.probe()
+            checks["data_protection"] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "readiness_data_protection_failed", extra={"exception_type": type(exc).__name__}
+            )
+            checks["data_protection"] = "unavailable"
         try:
             self.storage.probe()
             checks["object_storage"] = "ok"

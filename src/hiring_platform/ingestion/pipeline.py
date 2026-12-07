@@ -19,6 +19,8 @@ from hiring_platform.domain.enums import RawRecordStatus, SourceProvider
 from hiring_platform.ingestion.dedupe import ingest_candidate, lock_tenant_ingestion
 from hiring_platform.ingestion.normalize import normalize
 from hiring_platform.persistence.models import CandidateCV, RawSourceRecord, SourcingRun
+from hiring_platform.protection.fields import ProtectedDataUnavailableError, raw_payload
+from hiring_platform.protection.session import tenant_cipher
 from hiring_platform.sourcing.contract import SourcedCandidateV1
 from hiring_platform.sourcing.errors import MappingError
 from hiring_platform.sourcing.ports import SourceProviderPort
@@ -53,7 +55,12 @@ class ProcessRawRecordHandler:
     async def process(self, session: AsyncSession, record: RawSourceRecord) -> None:
         adapter = self._sources[SourceProvider(record.provider)]
         try:
-            candidate = normalize(adapter.to_sourced_candidate(record.payload))
+            payload = raw_payload(await tenant_cipher(session), record)
+        except ProtectedDataUnavailableError:
+            await self._quarantine(session, record, "payload_purged")
+            return
+        try:
+            candidate = normalize(adapter.to_sourced_candidate(payload))
         except MappingError as exc:
             await self._quarantine(session, record, exc.reason)
             return

@@ -14,6 +14,12 @@ data is only replaced by data at least as new, the result does not depend on ing
 
 Ingestion is serialized per tenant with a transaction-scoped advisory lock, so two workers can
 never both create a candidate for the same person.
+
+Contacts are matched by blind index (V2 task 12): ``HMAC-SHA256`` of the normalized value under the
+tenant's index key. Rows written before migration 0005 keep the plaintext until the encryption
+backfill converts them, so a lookup matches either form, and new rows store only the ciphertext,
+the blind index and a masked fragment. The normalized profile stored per source profile omits
+e-mails and phones: ``candidate_contacts`` is their only (encrypted) copy outside the raw payload.
 """
 
 from dataclasses import dataclass, field
@@ -22,7 +28,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, insert, select, text, tuple_, update
+from sqlalchemy import delete, func, insert, or_, select, text, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +40,8 @@ from hiring_platform.persistence.models import (
     CandidateFieldProvenance,
     CandidateSourceProfile,
 )
+from hiring_platform.protection.fields import contact_columns
+from hiring_platform.protection.session import tenant_cipher
 from hiring_platform.sourcing.contract import SourcedCandidateV1
 
 # Candidate column -> sourced-candidate-v1 field.
@@ -50,6 +58,8 @@ MERGED_FIELDS: dict[str, str] = {
     "expected_compensation": "expected_compensation",
 }
 _EMPTY: tuple[Any, ...] = (None, "", (), [], {})
+# Kept only in candidate_contacts, encrypted.
+CONTACT_FIELDS: frozenset[str] = frozenset({"emails", "phones"})
 
 
 @dataclass
@@ -227,17 +237,35 @@ async def ingest_candidate(
         .with_for_update()
     )
     contacts = _contacts(candidate)
+    cipher = await tenant_cipher(session)
     owners: dict[tuple[str, str], UUID] = {}
     if contacts:
+        by_index = {
+            (kind, cipher.contact_index(kind, value)): (kind, value) for kind, value in contacts
+        }
         rows = await session.execute(
             select(
                 CandidateContact.kind,
                 CandidateContact.value_normalized,
+                CandidateContact.value_blind_index,
                 CandidateContact.candidate_id,
-            ).where(tuple_(CandidateContact.kind, CandidateContact.value_normalized).in_(contacts))
+            ).where(
+                or_(
+                    tuple_(CandidateContact.kind, CandidateContact.value_blind_index).in_(
+                        list(by_index)
+                    ),
+                    tuple_(CandidateContact.kind, CandidateContact.value_normalized).in_(contacts),
+                )
+            )
         )
-        for kind, value, owner in rows.all():
-            owners[(kind, value)] = await resolve_survivor(session, owner)
+        for kind, plain, index, owner in rows.all():
+            key: tuple[str, str] | None = None
+            if plain is not None:
+                key = (kind, plain)
+            elif index is not None:
+                key = by_index.get((kind, bytes(index)))
+            if key is not None:
+                owners[key] = await resolve_survivor(session, owner)
 
     created = False
     flags: list[UUID] = []
@@ -268,7 +296,7 @@ async def ingest_candidate(
                 if flag is not None:
                     flags.append(flag)
 
-    payload = candidate.model_dump(mode="json")
+    payload = candidate.model_dump(mode="json", exclude=set(CONTACT_FIELDS))
     if profile is None:
         profile_row_id = uuid4()
         await session.execute(
@@ -304,17 +332,21 @@ async def ingest_candidate(
     for kind, value in contacts:
         holder = owners.get((kind, value))
         if holder is None:
+            contact_id = uuid4()
             await session.execute(
                 pg_insert(CandidateContact)
                 .values(
-                    id=uuid4(),
+                    id=contact_id,
                     tenant_id=tenant_id,
                     candidate_id=candidate_id,
                     kind=kind,
-                    value_normalized=value,
                     source_profile_id=profile_row_id,
+                    **contact_columns(cipher, contact_id, kind, value),
                 )
-                .on_conflict_do_nothing(index_elements=["tenant_id", "kind", "value_normalized"])
+                .on_conflict_do_nothing(
+                    index_elements=["tenant_id", "kind", "value_blind_index"],
+                    index_where=CandidateContact.value_blind_index.is_not(None),
+                )
             )
         elif holder != candidate_id and not created:
             flag = await _flag(

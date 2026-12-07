@@ -171,6 +171,24 @@ class Settings(BaseSettings):
     outreach_workload_audience: str = Field(default="candidate-engagement", min_length=1)
     interview_agent_workload_audience: str = Field(default="interview-execution", min_length=1)
 
+    # Data protection (V2 task 12; docs/data-protection.md). Tenant data and blind-index keys are
+    # stored wrapped. ``local`` wraps them with a 32-byte key-encrypting key (base64) read from the
+    # secret provider under ``data_kek_secret`` (local/test only); ``injected`` requires the
+    # deployment to supply a managed KMS ``KeyWrapperPort``. Staging/production refuse ``local``.
+    key_wrapper_backend: Backend = "local"
+    data_kek_secret: str = "data-kek"
+    # Rows per batch for encrypting legacy plaintext and re-encrypting after a key rotation.
+    data_protection_backfill_batch_size: int = Field(default=100, ge=1, le=5000)
+    # Retention sweep: purge values past their tenant retention period (legal holds win).
+    retention_sweep_enabled: bool = True
+    retention_sweep_interval_minutes: int = Field(default=60, ge=1, le=10080)
+    retention_batch_size: int = Field(default=200, ge=1, le=5000)
+
+    @field_validator("data_kek_secret")
+    @classmethod
+    def _valid_kek_secret_name(cls, value: str) -> str:
+        return validate_secret_name(value)
+
     @field_validator("database_url")
     @classmethod
     def _require_psycopg_driver(cls, value: PostgresDsn) -> PostgresDsn:

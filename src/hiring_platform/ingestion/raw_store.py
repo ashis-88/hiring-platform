@@ -2,6 +2,10 @@
 
 Pushed and pulled profiles both land here, each with a ``process_raw_record`` outbox command
 written in the same transaction, so one pipeline processes every profile whatever its route.
+
+The payload is envelope-encrypted under the tenant's data key (V2 task 12): the row stores only
+ciphertext. ``payload_sha256`` is a digest of the whole canonical profile, which is not
+enumerable, and is kept for de-duplication evidence.
 """
 
 import hashlib
@@ -16,6 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hiring_platform.domain.enums import RawRecordStatus, ReceivedVia, SourceProvider
 from hiring_platform.persistence.models import JobProviderRef, RawSourceRecord, WebhookEvent
+from hiring_platform.protection.fields import raw_payload_columns
+from hiring_platform.protection.session import tenant_cipher
 from hiring_platform.sourcing.ports import WebhookBatch
 from hiring_platform.workers.outbox import CommandType, enqueue
 
@@ -63,6 +69,7 @@ async def _insert_record(
         source_profile_id = None
     else:
         source_profile_id = strip_nul(source_profile_id)[:255]
+    cipher = await tenant_cipher(session)
     await session.execute(
         insert(RawSourceRecord).values(
             id=record_id,
@@ -71,7 +78,7 @@ async def _insert_record(
             received_via=received_via.value,
             provider_event_id=provider_event_id,
             source_profile_id=source_profile_id,
-            payload=payload,
+            **raw_payload_columns(cipher, record_id, payload),
             payload_sha256=payload_digest(payload),
             sourcing_run_id=sourcing_run_id,
             job_id=job_id,

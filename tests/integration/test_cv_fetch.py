@@ -9,6 +9,9 @@ from sqlalchemy import select
 from fake_sources.state import FaultConfig
 from hiring_platform.persistence.database import Database
 from hiring_platform.persistence.models import CandidateCV, SourceProviderSetting
+from hiring_platform.protection.fields import is_sealed_object
+from hiring_platform.protection.objects import read_cv
+from hiring_platform.protection.session import committed_cipher
 from tests.integration.helpers import NAUKRI, push
 from tests.integration.world import World
 
@@ -41,11 +44,15 @@ async def test_happy_path_cvs_are_stored_and_current(world: World, app_db: Datab
     rows = await cvs(app_db, world.client.tenant_id)
     assert len(rows) == len(loaded["profiles"])
     assert all(row.status == "accepted" and row.is_current for row in rows)
+    cipher = await committed_cipher(app_db, world.client.tenant_id)
     for row in rows:
         assert row.object_key is not None
-        stored = await world.storage.get(row.object_key)
-        assert len(stored) == row.size_bytes
-        assert row.object_key.endswith(row.sha256 or "missing")
+        # Stored sealed (V2 task 12): the object never holds the plaintext file.
+        assert is_sealed_object(await world.storage.get(row.object_key))
+        assert row.key_version == cipher.version
+        content = await read_cv(world.storage, cipher, row)
+        assert len(content) == row.size_bytes
+        assert row.object_key.endswith(f"{row.sha256}.sealed")
 
 
 @pytest.mark.parametrize(

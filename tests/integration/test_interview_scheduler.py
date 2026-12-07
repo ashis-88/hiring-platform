@@ -28,6 +28,8 @@ from hiring_platform.interviews.handoff_client import InMemoryOutreachHandoffCli
 from hiring_platform.interviews.handoffs import apply_handoff
 from hiring_platform.interviews.scheduler import InterviewScheduler, SchedulerTiming
 from hiring_platform.persistence.database import Database
+from hiring_platform.protection.fields import interview_report
+from hiring_platform.protection.session import tenant_cipher
 from hiring_platform.persistence.models import Application, AuditEvent, Interview
 from tests.integration.conftest import TenantFactory
 from tests.integration.interviews_support import (
@@ -244,7 +246,11 @@ async def test_full_lifecycle_respects_timing_and_stores_the_report(rig: Rig) ->
     await rig.run()  # awaiting_report is due at once
     row = await rig.row(interview_id)
     assert row.state == InterviewState.COMPLETED.value
-    assert row.report is not None and row.report["generated_by"] == "local-interview-agent"
+    # Stored sealed only (V2 task 12).
+    assert row.report is None and row.report_ciphertext is not None
+    async with rig.db.tenant_transaction(rig.seeded.tenant_id) as session:
+        report = interview_report(await tenant_cipher(session), row)
+    assert report is not None and report["generated_by"] == "local-interview-agent"
     assert row.next_action_at is None and row.completed_at is not None
     assert rig.agent.starts == 1
 

@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy import text
@@ -14,7 +15,14 @@ from sqlalchemy.ext.asyncio import (
 
 from hiring_platform.config import Settings
 
-EXPECTED_ALEMBIC_REVISION = "0004_provider_connectors"
+if TYPE_CHECKING:
+    from hiring_platform.protection.service import DataProtection
+
+EXPECTED_ALEMBIC_REVISION = "0005_data_protection"
+# Keys of ``AsyncSession.info`` set by :meth:`Database.tenant_transaction`; read by
+# ``hiring_platform.protection.session``.
+SESSION_TENANT_KEY = "hiring_platform.tenant_id"
+SESSION_PROTECTION_KEY = "hiring_platform.data_protection"
 
 
 class DatabaseReadinessError(RuntimeError):
@@ -22,9 +30,15 @@ class DatabaseReadinessError(RuntimeError):
 
 
 class Database:
-    """Own process-level SQLAlchemy resources. Construction does not connect."""
+    """Own process-level SQLAlchemy resources. Construction does not connect.
 
-    def __init__(self, settings: Settings) -> None:
+    ``protection`` is the process's envelope-encryption service (V2 task 12). Every tenant
+    transaction carries it, so protected columns are sealed and opened with the bound tenant's
+    keys. Without it, reading or writing a protected value fails closed.
+    """
+
+    def __init__(self, settings: Settings, *, protection: "DataProtection | None" = None) -> None:
+        self.protection = protection
         self.engine: AsyncEngine = create_async_engine(
             str(settings.database_url),
             pool_pre_ping=True,
@@ -58,9 +72,13 @@ class Database:
     async def tenant_transaction(self, tenant_id: UUID) -> AsyncIterator[AsyncSession]:
         """One transaction with the RLS tenant bound locally to it."""
 
+        bound = UUID(str(tenant_id))
         async with self.session_factory() as session, session.begin():
             await session.execute(
                 text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
-                {"tenant_id": str(UUID(str(tenant_id)))},
+                {"tenant_id": str(bound)},
             )
+            session.info[SESSION_TENANT_KEY] = bound
+            if self.protection is not None:
+                session.info[SESSION_PROTECTION_KEY] = self.protection
             yield session

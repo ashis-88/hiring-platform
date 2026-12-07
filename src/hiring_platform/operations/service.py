@@ -1,7 +1,9 @@
 """Operator views and actions (Requirements 3.6, 10.9, 13.2).
 
 Quarantined raw payloads are personal data from partners; only the operator role reaches these
-routes, and the payload is returned only when asked for explicitly.
+routes, and the payload is returned only when asked for explicitly. Payloads are stored sealed
+(V2 task 12): asking for them decrypts them and records a ``data.accessed`` audit event naming the
+records, in the same transaction. A payload purged by retention is returned as ``null``.
 """
 
 from dataclasses import dataclass
@@ -22,6 +24,9 @@ from hiring_platform.persistence.models import (
     RawSourceRecord,
     SourceProviderSetting,
 )
+from hiring_platform.privacy.access import record_access
+from hiring_platform.protection.fields import ProtectedDataUnavailableError, raw_payload
+from hiring_platform.protection.session import tenant_cipher
 from hiring_platform.sourcing.providers_state import enable_provider
 
 
@@ -86,6 +91,23 @@ class OperatorService:
                     .limit(limit)
                 )
             ).all()
+            payloads: dict[UUID, dict[str, Any] | None] = {}
+            if include_payload and rows:
+                cipher = await tenant_cipher(session)
+                for r in rows:
+                    try:
+                        payloads[r.id] = raw_payload(cipher, r)
+                    except ProtectedDataUnavailableError:
+                        payloads[r.id] = None
+                await record_access(
+                    session,
+                    actor,
+                    subject_type="raw_source_record",
+                    subject_id="quarantine",
+                    record_ids=tuple(str(r.id) for r in rows if payloads[r.id] is not None),
+                    data_classes=("sourcing_raw_record",),
+                    purpose="quarantine_review",
+                )
         return QuarantineListOut(
             items=tuple(
                 QuarantinedOut(
@@ -96,7 +118,7 @@ class OperatorService:
                     quarantine_reason=r.quarantine_reason,
                     correlation_id=r.correlation_id,
                     received_at=r.received_at,
-                    payload=r.payload if include_payload else None,
+                    payload=payloads.get(r.id) if include_payload else None,
                 )
                 for r in rows
             )

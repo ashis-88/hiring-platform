@@ -32,6 +32,8 @@ from hiring_platform.forwarding.service import idempotency_key
 from hiring_platform.persistence.api_keys import issue_api_key
 from hiring_platform.persistence.database import Database
 from hiring_platform.persistence.models import Application, RawSourceRecord
+from hiring_platform.protection.objects import read_object
+from hiring_platform.protection.session import committed_cipher
 from hiring_platform.security.secrets import environment_variable_for
 from hiring_platform.sourcing.factory import build_sources
 from hiring_platform.workers.runtime import build_worker
@@ -166,7 +168,11 @@ async def test_partners_to_outreach(stack: Stack, outreach: Outreach, app_db: Da
 
     # Resending the stored bytes under the same key is replayed, not duplicated.
     first = applications[0]
-    body = await stack.container.storage.get(request_object_key(stack.tenant, UUID(first["id"]), 1))
+    # The stored request is sealed (V2 task 12); open it to resend the exact bytes.
+    cipher = await committed_cipher(app_db, stack.tenant)
+    body = await read_object(
+        stack.container.storage, cipher, request_object_key(stack.tenant, UUID(first["id"]), 1)
+    )
     replay = await stack.container.outreach.submit(
         body, idempotency_key=idempotency_key(UUID(first["id"]), 1), correlation_id=UUID(int=7)
     )
