@@ -8,7 +8,8 @@ One :meth:`PartnerTransport.call` is one connector operation:
    429 ``quota`` (the bucket is blocked until ``Retry-After``); 5xx, timeouts and connection
    errors ``retryable``;
 4. retry ``retryable`` failures with the shared backoff policy, and wait out a short
-   ``Retry-After`` inline; a longer one raises ``ProviderQuotaError`` so the caller reschedules;
+   ``Retry-After`` inline; a longer one raises ``ProviderQuotaError`` so the caller reschedules.
+   A write (non-GET) that timed out is not repeated, because the partner may have applied it;
 5. on an ``auth`` failure, refresh the OAuth2 token once, then fall over to the next credential
    version when one is configured (zero-downtime rotation);
 6. record the outcome in connector health.
