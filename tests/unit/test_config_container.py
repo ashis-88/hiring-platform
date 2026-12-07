@@ -34,6 +34,7 @@ def test_defaults_are_local() -> None:
         "object_storage_backend",
         "source_api_backend",
         "interview_agent_backend",
+        "key_wrapper_backend",
     )
 
 
@@ -64,6 +65,7 @@ def test_container_accepts_injected_backends_in_production() -> None:
         outreach_base_url="https://outreach.example/v1",
         interview_agent_backend="injected",
         interview_agent_base_url="https://interview-agent.example",
+        key_wrapper_backend="injected",
     )
     container = ApplicationContainer(
         settings=settings,
@@ -97,6 +99,7 @@ def test_injected_sources_refuse_fake_or_insecure_urls(url: str) -> None:
         outreach_base_url="https://outreach.example/v1",
         interview_agent_backend="injected",
         interview_agent_base_url="https://interview-agent.example",
+        key_wrapper_backend="injected",
     )
     with pytest.raises(SourceConfigurationError):
         ApplicationContainer(
@@ -132,6 +135,7 @@ def test_production_requires_https_outreach() -> None:
         outreach_base_url="http://outreach.example/v1",
         interview_agent_backend="injected",
         interview_agent_base_url="https://interview-agent.example",
+        key_wrapper_backend="injected",
     )
     with pytest.raises(ContainerConfigurationError, match="https"):
         ApplicationContainer(

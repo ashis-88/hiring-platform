@@ -23,11 +23,14 @@ from hiring_platform.cv.storage import ObjectNotFoundError, validate_key
 from hiring_platform.managed.aws.clients import (
     AWS_ERRORS,
     call,
+    error_code,
     is_not_found,
     readiness_failure,
 )
 
 SSE_KMS = "aws:kms"
+# Error codes meaning "this object does not exist" (not "this bucket does not exist").
+ABSENT_OBJECT_CODES = frozenset({"NoSuchKey", "404"})
 
 
 class ObjectStorageUnavailableError(RuntimeError):
@@ -91,6 +94,10 @@ class S3ObjectStorage:
                 self._client.delete_object, Bucket=self._bucket, Key=self._key(key), **self._owner
             )
         except AWS_ERRORS as exc:
+            # S3 answers a delete of an absent key with 204; S3-compatible stores may answer
+            # NoSuchKey/404 instead. Either way the object is gone. A missing bucket is not.
+            if error_code(exc) in ABSENT_OBJECT_CODES:
+                return
             raise ObjectStorageUnavailableError("the object could not be deleted") from exc
 
     def probe(self) -> None:

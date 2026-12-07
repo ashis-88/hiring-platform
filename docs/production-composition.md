@@ -71,7 +71,7 @@ container directly cannot bypass the rule. Messages name settings and rules, nev
   read. Per-tenant names (partner credentials, webhook secrets) are not probed.
 - **Object storage.** Every `PutObject` requires `aws:kms` with `S3_KMS_KEY_ID` and a bucket key,
   sends a SHA-256 checksum, and refuses a response without SSE-KMS. `ExpectedBucketOwner` is sent
-  when configured. `delete` is idempotent (task 12's port contract); with versioning on it adds a
+  when configured. `delete` is idempotent (task 12's port contract): S3 answers an absent key with success, and a `NoSuchKey`/404 from an S3-compatible store is treated as success too, while a missing bucket is an error; with versioning on it adds a
   delete marker, and expiring noncurrent versions is a bucket lifecycle rule. Readiness is
   `HeadBucket`.
 - **Key wrapper.** The stored value is `0x01 ‖ len(key id) ‖ key id ‖ CiphertextBlob`. `unwrap`

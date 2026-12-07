@@ -10,7 +10,8 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "alembic>=1.14,<2",
-  # Managed AWS adapters (V2 task 12.1): Secrets Manager and S3 (SSE-KMS). Imported only when an
+  # Managed AWS adapters (V2 task 12.1): Secrets Manager, S3 (SSE-KMS) and KMS key wrapping.
+  # Imported only when an
   # AWS backend is selected, so local runs never load it.
   "boto3>=1.35,<2",
   "email-validator>=2.2,<3",

@@ -260,6 +260,28 @@ async def test_delete_is_idempotent() -> None:
         await store.get(KEY)
 
 
+class NoSuchKeyOnDeleteS3(FakeS3):
+    """An S3-compatible store that answers a delete of an absent key with NoSuchKey."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__()
+        self.code = code
+
+    def delete_object(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(("delete_object", kwargs))
+        raise client_error(self.code, "DeleteObject")
+
+
+@pytest.mark.parametrize("code", ["NoSuchKey", "404"])
+async def test_delete_of_an_absent_key_reported_as_missing_succeeds(code: str) -> None:
+    await storage(NoSuchKeyOnDeleteS3(code)).delete(KEY)
+
+
+async def test_delete_into_a_missing_bucket_fails() -> None:
+    with pytest.raises(ObjectStorageUnavailableError):
+        await storage(NoSuchKeyOnDeleteS3("NoSuchBucket")).delete(KEY)
+
+
 async def test_invalid_keys_are_refused_before_any_call() -> None:
     client = FakeS3()
     with pytest.raises(ValueError):
