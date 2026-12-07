@@ -73,6 +73,7 @@ def test_ready_reports_ok(client: TestClient) -> None:
     assert response.json()["checks"] == {
         "database": "ok",
         "secret_provider": "ok",
+        "data_protection": "ok",
         "object_storage": "ok",
     }
 
@@ -83,7 +84,12 @@ def test_ready_reports_unavailable_without_detail(keys: InMemoryApiKeyStore) -> 
     assert response.status_code == 503
     assert response.json() == {
         "status": "unavailable",
-        "checks": {"database": "unavailable", "secret_provider": "ok", "object_storage": "ok"},
+        "checks": {
+            "database": "unavailable",
+            "secret_provider": "ok",
+            "data_protection": "ok",
+            "object_storage": "ok",
+        },
     }
 
 

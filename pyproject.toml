@@ -10,6 +10,9 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "alembic>=1.14,<2",
+  # Envelope encryption (V2 task 12): AES-256-GCM and HMAC. Already installed through
+  # pyjwt[crypto]; declared because hiring_platform.protection imports it directly.
+  "cryptography>=43,<50",
   "email-validator>=2.2,<3",
   "fastapi>=0.115,<1",
   "httpx>=0.28,<1",
@@ -46,6 +49,7 @@ hiring-platform-api = "hiring_platform.main:run"
 hiring-platform-worker = "hiring_platform.workers.main:run"
 hiring-platform-seed = "hiring_platform.devtools.seed:run"
 hiring-platform-certify-connector = "hiring_platform.connectors.certification:run"
+hiring-platform-data-protection = "hiring_platform.protection.cli:run"
 fake-sources = "fake_sources.main:run"
 
 [tool.hatch.build.targets.wheel]

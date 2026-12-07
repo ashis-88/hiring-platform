@@ -28,6 +28,10 @@ settings.register_profile("dev", max_examples=25, deadline=None)
 settings.register_profile("ci", max_examples=100, deadline=None)
 settings.load_profile(os.getenv("HYPOTHESIS_PROFILE", "ci"))
 
+# The local key wrapper's key-encrypting key (V2 task 12). Synthetic and public: tests only.
+TEST_DATA_KEK = "dGVzdC1vbmx5LWtlay1mb3ItcHl0ZXN0LXN1aXRlISE="
+os.environ.setdefault("HIRING_PLATFORM_SECRET_DATA_KEK", TEST_DATA_KEK)
+
 APP_LOGIN = "hiring_app_login"
 APP_PASSWORD = "hiring_app_login"
 

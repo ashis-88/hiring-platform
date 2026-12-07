@@ -6,6 +6,8 @@ Partner API contracts are still being agreed. Until then the bundled **Fake Sour
 
 **Provider connectors (V2 task 13).** With `HIRING_PLATFORM_SOURCE_API_BACKEND=injected` the service uses the official partner connectors in `src/hiring_platform/connectors/`, driven by versioned contract files under `contracts/partners/`. The bundled contract files are **UNCERTIFIED** assumptions until Naukri and LinkedIn provide their partner specifications; production refuses them, and staging and production refuse Fake Sources. Webhook replay protection, per-tenant quota, credential rotation, reconciliation, operator health and the certification harness are described in [docs/provider-connectors.md](docs/provider-connectors.md).
 
+**Data protection and governance (V2 task 12).** Candidate contacts, raw partner payloads, CVs, stored Outreach requests, interview handoffs and reports are envelope-encrypted per tenant (AES-256-GCM, keys wrapped by a KEK outside the database); contacts are matched by HMAC blind index and shown as masked fragments. Retention profiles with tenant policies, legal holds, access audit and data-subject linkage (export, erasure) are under `/v1/privacy` (admin). Configure `HIRING_PLATFORM_SECRET_DATA_KEK` locally (`openssl rand -base64 32`); staging and production need an injected KMS key wrapper. Existing plaintext is encrypted by the worker after migration 0005; `hiring-platform-data-protection status` shows progress. See [docs/data-protection.md](docs/data-protection.md).
+
 ## Specification
 
 - Phase A, sourcing intake: [requirements](.kiro/specs/sourcing-intake/requirements.md), [design](.kiro/specs/sourcing-intake/design.md), [tasks](.kiro/specs/sourcing-intake/tasks.md) (all waves complete)

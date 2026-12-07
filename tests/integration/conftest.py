@@ -13,6 +13,9 @@ from hiring_platform.cv.storage import InMemoryObjectStorage
 from hiring_platform.domain.enums import Role
 from hiring_platform.persistence.api_keys import issue_api_key
 from hiring_platform.persistence.database import Database
+from hiring_platform.protection.keys import LocalKekWrapper
+from hiring_platform.protection.service import DataProtection
+from hiring_platform.security.secrets import EnvironmentSecretProvider
 from tests.conftest import PostgresUrls
 
 pytestmark = pytest.mark.integration
@@ -22,11 +25,25 @@ def _settings(url: str) -> Settings:
     return Settings(_env_file=None, database_url=url, environment="test")  # type: ignore[call-arg]
 
 
+def data_protection_for_tests() -> DataProtection:
+    """Envelope encryption with the test KEK (tests/conftest.py), as the container builds it."""
+
+    return DataProtection(
+        LocalKekWrapper(
+            EnvironmentSecretProvider(environment="test"),
+            secret_name="data-kek",
+            environment="test",
+        )
+    )
+
+
 @pytest.fixture(scope="session")
 async def app_db(postgres_urls: PostgresUrls) -> AsyncIterator[Database]:
     """Connected as the RLS-bound runtime role."""
 
-    database = Database(_settings(postgres_urls.application))
+    database = Database(
+        _settings(postgres_urls.application), protection=data_protection_for_tests()
+    )
     yield database
     await database.dispose()
 

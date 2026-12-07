@@ -36,6 +36,9 @@ from hiring_platform.persistence.models import (
     JobSkillRequirement,
     JobSlot,
 )
+from hiring_platform.protection.fields import contact_value
+from hiring_platform.protection.objects import read_cv
+from hiring_platform.protection.session import tenant_cipher
 
 CONTRACT_VERSION = "outreach-request-v1"
 MAX_CLAIMED_SKILLS = 100
@@ -146,14 +149,17 @@ async def build_request(
     )
     assert job is not None and candidate is not None
     problems: list[BuildProblem] = []
+    cipher = await tenant_cipher(session)
 
-    contacts = (
-        await session.execute(
-            select(CandidateContact.kind, CandidateContact.value_normalized)
-            .where(CandidateContact.candidate_id == candidate.id)
-            .order_by(CandidateContact.kind, CandidateContact.value_normalized)
-        )
-    ).all()
+    # Decrypted here, for this request only; the lowest value of each kind is sent, as before.
+    contacts = sorted(
+        (row.kind, contact_value(cipher, row))
+        for row in (
+            await session.scalars(
+                select(CandidateContact).where(CandidateContact.candidate_id == candidate.id)
+            )
+        ).all()
+    )
     email = next((v for k, v in contacts if k == ContactKind.EMAIL.value), None)
     phone = next((v for k, v in contacts if k == ContactKind.PHONE.value), None)
 
@@ -161,7 +167,7 @@ async def build_request(
         select(CandidateCV).where(CandidateCV.candidate_id == candidate.id, CandidateCV.is_current)
     )
     if cv_row is not None and cv_row.object_key and cv_row.media_type:
-        content = await storage.get(cv_row.object_key)
+        content = await read_cv(storage, cipher, cv_row)
         cv = (cv_row.filename, cv_row.media_type, content)
         cv_source = "cv"
     elif job.allow_profile_snapshot_cv:

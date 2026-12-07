@@ -51,6 +51,10 @@ from hiring_platform.forwarding.builder import (
 from hiring_platform.forwarding.client import OutreachClientPort, OutreachTransportError
 from hiring_platform.persistence.database import Database
 from hiring_platform.persistence.models import Application, JobOpening, PlatformFlags
+from hiring_platform.protection.cipher import TenantCipher
+from hiring_platform.protection.envelope import DecryptionError
+from hiring_platform.protection.objects import put_sealed_object, read_object
+from hiring_platform.protection.session import committed_cipher
 from hiring_platform.workers.errors import DeferCommand, RetryableCommandError
 from hiring_platform.workers.notifier import queue_operator_notification
 from hiring_platform.workers.outbox import ClaimedCommand, CommandType, Outbox, enqueue
@@ -313,15 +317,22 @@ class ForwardApplicationHandler:
         """Step 1. Returns the bytes to send, or ``None`` when nothing should be sent, in which
         case the command is completed."""
 
+        # The stored request is sealed under a key that has committed (protection/session.py).
+        cipher = await committed_cipher(self._outbox.database, command.tenant_id)
         async with self._outbox.guarded(command) as session:
-            body = await self._prepare_in(session, command, application_id, version)
+            body = await self._prepare_in(session, command, cipher, application_id, version)
         if body is None:
             async with self._outbox.fenced(command):
                 pass
         return body
 
     async def _prepare_in(
-        self, session: AsyncSession, command: ClaimedCommand, application_id: UUID, version: int
+        self,
+        session: AsyncSession,
+        command: ClaimedCommand,
+        cipher: TenantCipher,
+        application_id: UUID,
+        version: int,
     ) -> bytes | None:
         application = await self._locked(session, application_id)
         if application is None or application.forward_version != version:
@@ -354,8 +365,9 @@ class ForwardApplicationHandler:
         body: bytes | None = None
         if resuming:
             try:
-                body = await self._storage.get(key)
-            except ObjectNotFoundError:
+                body = await read_object(self._storage, cipher, key)
+            except (ObjectNotFoundError, DecryptionError):
+                # Missing, or unreadable: rebuild. The idempotency key still de-duplicates.
                 body = None
         if body is None:
             try:
@@ -370,7 +382,7 @@ class ForwardApplicationHandler:
                 )
                 return None
             body = json.dumps(built.payload, separators=(",", ":")).encode("utf-8")
-            await self._storage.put(key, body, "application/json")
+            await put_sealed_object(self._storage, cipher, key, body)
         if not resuming:
             await session.execute(
                 update(Application)

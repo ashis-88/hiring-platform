@@ -3,6 +3,12 @@
 Keys are content-addressed (``cv/{tenant}/{candidate}/{sha256}``), so writing the same file twice
 is harmless and a write that commits no database row leaves only an unreferenced object. The local
 adapter stores files under a directory and is forbidden in staging and production.
+
+Since V2 task 12 every new object is sealed before it reaches the adapter (see
+``hiring_platform.protection.objects``), and retention, erasure and the encryption backfill remove
+objects through :meth:`ObjectStoragePort.delete`. ``delete`` must be idempotent: deleting a key
+that does not exist succeeds. With a versioned bucket, the deployment's lifecycle rule must also
+expire noncurrent versions, or "deleted" content survives as an old version.
 """
 
 import asyncio
@@ -26,6 +32,10 @@ class ObjectStoragePort(Protocol):
     async def put(self, key: str, content: bytes, content_type: str) -> None: ...
 
     async def get(self, key: str) -> bytes: ...
+
+    async def delete(self, key: str) -> None:
+        """Remove the object. A missing object is not an error."""
+        ...
 
     def probe(self) -> None: ...
 
@@ -70,6 +80,10 @@ class LocalFilesystemObjectStorage:
         except FileNotFoundError as exc:
             raise ObjectNotFoundError(key) from exc
 
+    async def delete(self, key: str) -> None:
+        path = self._path(key)
+        await asyncio.to_thread(path.unlink, missing_ok=True)
+
     def probe(self) -> None:
         self._root.mkdir(parents=True, exist_ok=True)
 
@@ -88,6 +102,9 @@ class InMemoryObjectStorage:
             return self.objects[key][0]
         except KeyError as exc:
             raise ObjectNotFoundError(key) from exc
+
+    async def delete(self, key: str) -> None:
+        self.objects.pop(validate_key(key), None)
 
     def probe(self) -> None:
         return None

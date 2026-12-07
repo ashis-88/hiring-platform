@@ -38,6 +38,8 @@ from hiring_platform.forwarding.client import OutreachTransportError
 from hiring_platform.interviews.contracts import ScheduledHandoffV1
 from hiring_platform.interviews.handoff_client import OutreachHandoffPort
 from hiring_platform.persistence.models import Application, Interview
+from hiring_platform.protection.fields import handoff_columns
+from hiring_platform.protection.session import tenant_cipher
 from hiring_platform.workers.notifier import queue_operator_notification
 
 SYSTEM_ACTOR = "system:worker"
@@ -227,7 +229,10 @@ async def apply_handoff(
             duration_minutes=slot.duration_minutes,
             meet_url=handoff.meet_url,
             calendar_event_id=handoff.calendar_event_id,
-            handoff=handoff.model_dump(mode="json"),
+            # Sealed: the handoff carries the candidate's contact details (V2 task 12).
+            **handoff_columns(
+                await tenant_cipher(session), new_id, handoff.model_dump(mode="json")
+            ),
             state=InterviewState.SCHEDULED.value,
             next_action_at=slot.starts_at.astimezone(UTC) - lead,
             attempts=0,

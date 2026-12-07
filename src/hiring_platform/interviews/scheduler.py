@@ -78,6 +78,13 @@ from hiring_platform.persistence.models import (
     JobOpening,
     JobSkillRequirement,
 )
+from hiring_platform.protection.envelope import DecryptionError
+from hiring_platform.protection.fields import (
+    ProtectedDataUnavailableError,
+    protect_interview_values,
+)
+from hiring_platform.protection.objects import read_cv
+from hiring_platform.protection.session import tenant_cipher
 from hiring_platform.workers.notifier import queue_operator_notification
 
 logger = logging.getLogger("hiring_platform.interview_scheduler")
@@ -242,6 +249,9 @@ class InterviewScheduler:
         lease: dict[str, Any] = (
             {} if keep else {"lease_owner": None, "lease_token": None, "lease_expires_at": None}
         )
+        if "handoff" in values or "report" in values:
+            # The handoff and the report are stored sealed only (V2 task 12).
+            values = protect_interview_values(await tenant_cipher(session), claim.id, values)
         updated = await session.scalar(
             update(Interview)
             .where(Interview.id == claim.id, Interview.lease_token == claim.lease_token)
@@ -510,7 +520,8 @@ class InterviewScheduler:
                     CandidateCV.candidate_id == candidate.id, CandidateCV.is_current
                 )
             )
-            cv_ref = (cv.object_key, cv.filename, cv.media_type) if cv is not None else None
+            cv_row = cv if cv is not None and cv.object_key and cv.media_type else None
+            cipher = await tenant_cipher(session)
             required_skills = (
                 await session.scalars(
                     select(JobSkillRequirement.name)
@@ -536,13 +547,18 @@ class InterviewScheduler:
             )
         ).decode("utf-8")
         resume: ResumeFile | None = None
-        if cv_ref is not None and cv_ref[0] and cv_ref[2]:
+        if cv_row is not None and cv_row.media_type is not None:
             try:
-                content = await self.storage.get(cv_ref[0])
-            except ObjectNotFoundError:
-                logger.warning("interview_cv_object_missing", extra={"interview_id": str(claim.id)})
+                content = await read_cv(self.storage, cipher, cv_row)
+            except (ObjectNotFoundError, ProtectedDataUnavailableError, DecryptionError) as exc:
+                logger.warning(
+                    "interview_cv_unavailable",
+                    extra={"interview_id": str(claim.id), "exception_type": type(exc).__name__},
+                )
             else:
-                resume = ResumeFile(filename=cv_ref[1], content_type=cv_ref[2], data=content)
+                resume = ResumeFile(
+                    filename=cv_row.filename, content_type=cv_row.media_type, data=content
+                )
         return PrepareRequest(
             candidate_id=str(candidate.id),
             job_description=job.jd_full_text,

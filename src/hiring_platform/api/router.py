@@ -11,6 +11,7 @@ from hiring_platform.api.routes import (
     jobs,
     operator,
     outreach_events,
+    privacy,
     session,
     sourcing,
     webhooks,
@@ -28,3 +29,4 @@ api_router.include_router(interviews.router)
 api_router.include_router(candidates.router)
 api_router.include_router(operator.router)
 api_router.include_router(connectors.router)
+api_router.include_router(privacy.router)

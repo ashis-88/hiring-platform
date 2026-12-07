@@ -12,6 +12,8 @@ from hiring_platform.forwarding.service import ForwardApplicationHandler
 from hiring_platform.ingestion.pipeline import ProcessRawRecordHandler
 from hiring_platform.interviews.events import ProcessOutreachEventHandler
 from hiring_platform.interviews.scheduler import InterviewScheduler, SchedulerTiming
+from hiring_platform.privacy.retention import RetentionSweeper
+from hiring_platform.protection.backfill import DataProtectionBackfill
 from hiring_platform.sourcing.poller import SourcingPoller
 from hiring_platform.workers.notifier import NotifyOperatorHandler
 from hiring_platform.workers.outbox import CommandType, Outbox
@@ -28,6 +30,16 @@ async def _schedule(scheduler: InterviewScheduler, only_tenants: frozenset[UUID]
 
 async def _reconcile(reconciler: Reconciler, only_tenants: frozenset[UUID] | None) -> None:
     await reconciler.run_due(only_tenants)
+
+
+async def _backfill(
+    backfill: DataProtectionBackfill, only_tenants: frozenset[UUID] | None
+) -> None:
+    await backfill.run_due(only_tenants)
+
+
+async def _sweep(sweeper: RetentionSweeper, only_tenants: frozenset[UUID] | None) -> None:
+    await sweeper.run_due(only_tenants)
 
 
 async def _expire_slots(
@@ -87,6 +99,23 @@ def build_worker(
     periodic.append(
         ("connector_reconciliation", lambda: _reconcile(container.reconciler, only_tenants))
     )
+    # V2 task 12: encrypt legacy plaintext / re-encrypt after rotation, then enforce retention.
+    backfill = DataProtectionBackfill(
+        container.db,
+        container.storage,
+        outbox.tenants,
+        batch_size=settings.data_protection_backfill_batch_size,
+    )
+    periodic.append(("data_protection_backfill", lambda: _backfill(backfill, only_tenants)))
+    if settings.retention_sweep_enabled:
+        sweeper = RetentionSweeper(
+            container.db,
+            container.storage,
+            outbox.tenants,
+            batch_size=settings.retention_batch_size,
+            interval=timedelta(minutes=settings.retention_sweep_interval_minutes),
+        )
+        periodic.append(("retention_sweep", lambda: _sweep(sweeper, only_tenants)))
     return Worker(
         outbox,
         handlers,

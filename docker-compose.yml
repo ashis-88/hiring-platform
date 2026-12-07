@@ -33,6 +33,10 @@ x-platform-env: &platform-env
   HIRING_PLATFORM_INTERVIEW_STATUS_POLL_SECONDS: ${INTERVIEW_STATUS_POLL_SECONDS:-30}
   HIRING_PLATFORM_INTERVIEW_REPORT_POLL_SECONDS: ${INTERVIEW_REPORT_POLL_SECONDS:-30}
   HIRING_PLATFORM_LOCAL_INTERVIEW_AGENT_COMPLETE_AFTER_SECONDS: ${LOCAL_INTERVIEW_AGENT_COMPLETE_AFTER_SECONDS:-60}
+  # V2 task 12: key-encrypting key for the local key wrapper (32 bytes, base64). Local only: the
+  # default is public. Losing the value makes every encrypted value unreadable.
+  HIRING_PLATFORM_KEY_WRAPPER_BACKEND: local
+  HIRING_PLATFORM_SECRET_DATA_KEK: ${DATA_KEK:-ZGV2LW9ubHkta2VrLWRvLW5vdC11c2UtaW4tcHJvZCE=}
 
 services:
   postgres:

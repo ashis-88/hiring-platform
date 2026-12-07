@@ -3,6 +3,7 @@
 For any sequence of profiles drawing emails and phones from small shared pools, whenever an
 unseen profile's contacts already belong to two or more different candidates, it becomes a new
 candidate and is flagged against each of them; and no contact ever belongs to two candidates.
+Contacts are stored encrypted and found by blind index (V2 task 12), and no plaintext is stored.
 """
 
 import pytest
@@ -13,6 +14,7 @@ from sqlalchemy import func, or_, select
 from hiring_platform.domain.enums import SourceProvider
 from hiring_platform.persistence.database import Database
 from hiring_platform.persistence.models import CandidateContact, CandidateDuplicateFlag
+from hiring_platform.protection.session import tenant_cipher
 from hiring_platform.sourcing.contract import SourcedCandidateV1
 from tests.properties.db import ingest, new_tenant, raw_record
 
@@ -41,11 +43,13 @@ async def test_conflicts_create_new_flagged_candidates(
     for index, (emails, phones) in enumerate(profiles):
         contacts = [("email", e) for e in sorted(emails)] + [("phone", p) for p in sorted(phones)]
         async with app_db.tenant_transaction(tenant) as session:
+            cipher = await tenant_cipher(session)
             owners = set()
             for kind, value in contacts:
                 owner = await session.scalar(
                     select(CandidateContact.candidate_id).where(
-                        CandidateContact.kind == kind, CandidateContact.value_normalized == value
+                        CandidateContact.kind == kind,
+                        CandidateContact.value_blind_index == cipher.contact_index(kind, value),
                     )
                 )
                 if owner is not None:
@@ -86,8 +90,14 @@ async def test_conflicts_create_new_flagged_candidates(
         rows = (
             await session.execute(
                 select(
-                    CandidateContact.kind, CandidateContact.value_normalized, func.count()
-                ).group_by(CandidateContact.kind, CandidateContact.value_normalized)
+                    CandidateContact.kind, CandidateContact.value_blind_index, func.count()
+                ).group_by(CandidateContact.kind, CandidateContact.value_blind_index)
             )
         ).all()
+        plaintext = await session.scalar(
+            select(func.count())
+            .select_from(CandidateContact)
+            .where(CandidateContact.value_normalized.is_not(None))
+        )
     assert all(n == 1 for _, _, n in rows)
+    assert plaintext == 0

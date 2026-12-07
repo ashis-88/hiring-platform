@@ -27,7 +27,6 @@ from hiring_platform.candidates.contracts import (
     DuplicateFlagOut,
     ResolveDuplicateIn,
     SourceProfileOut,
-    mask,
 )
 from hiring_platform.domain.actor import Actor
 from hiring_platform.domain.enums import ApplicationStatus, DuplicateFlagStatus
@@ -43,6 +42,7 @@ from hiring_platform.persistence.models import (
     CandidateFieldProvenance,
     CandidateSourceProfile,
 )
+from hiring_platform.protection.fields import contact_masked
 
 REACHED_OUTREACH = frozenset(
     {ApplicationStatus.FORWARDING.value, ApplicationStatus.FORWARDED.value}
@@ -91,7 +91,7 @@ class CandidateService:
             await session.scalars(
                 select(CandidateContact)
                 .where(CandidateContact.candidate_id == candidate_id)
-                .order_by(CandidateContact.kind, CandidateContact.value_normalized)
+                .order_by(CandidateContact.kind, CandidateContact.id)
             )
         ).all()
         profiles = (
@@ -138,7 +138,7 @@ class CandidateService:
             education=tuple(candidate.education or ()),
             expected_compensation=candidate.expected_compensation,
             contacts=tuple(
-                ContactOut(kind=c.kind, masked_value=mask(c.value_normalized)) for c in contacts
+                ContactOut(kind=c.kind, masked_value=contact_masked(c)) for c in contacts
             ),
             source_profiles=tuple(
                 SourceProfileOut(

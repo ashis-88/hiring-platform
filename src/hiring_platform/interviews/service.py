@@ -3,6 +3,10 @@
 Lists omit the report and the handoff document; the detail view includes the stored report. The
 handoff's candidate contact details are never returned: the local Candidate is the record of
 truth for those, and is served (masked) by the candidate routes.
+
+Reports and handoffs are stored sealed (V2 task 12). They are opened only for the detail view, and
+every detail read that returns a report is recorded as a ``data.accessed`` audit event in the same
+transaction, so the access log cannot miss a read that succeeded.
 """
 
 from dataclasses import dataclass
@@ -23,6 +27,10 @@ from hiring_platform.interviews.contracts import (
 )
 from hiring_platform.persistence.database import Database
 from hiring_platform.persistence.models import Candidate, Interview, JobOpening
+from hiring_platform.privacy.access import record_access
+from hiring_platform.protection.cipher import TenantCipher
+from hiring_platform.protection.fields import has_report, interview_handoff, interview_report
+from hiring_platform.protection.session import tenant_cipher
 
 LIST_LIMIT = 1000
 
@@ -47,7 +55,7 @@ def _summary_fields(interview: Interview, candidate_name: str) -> dict[str, Any]
         "agent_bot_id": interview.agent_bot_id,
         "agent_state": interview.agent_state,
         "failure_code": interview.failure_code,
-        "has_report": interview.report is not None,
+        "has_report": has_report(interview),
         "superseded_by": interview.superseded_by,
         "created_at": interview.created_at,
         "updated_at": interview.updated_at,
@@ -58,8 +66,14 @@ def _summary(interview: Interview, candidate_name: str) -> InterviewSummaryOut:
     return InterviewSummaryOut(**_summary_fields(interview, candidate_name))
 
 
-def _detail(interview: Interview, candidate_name: str) -> InterviewOut:
-    role_title = interview.handoff.get("role_title") if interview.handoff else None
+def _detail(
+    interview: Interview,
+    candidate_name: str,
+    *,
+    handoff: dict[str, Any] | None,
+    report: dict[str, Any] | None,
+) -> InterviewOut:
+    role_title = handoff.get("role_title") if handoff else None
     return InterviewOut(
         **_summary_fields(interview, candidate_name),
         meet_url=interview.meet_url,
@@ -76,7 +90,7 @@ def _detail(interview: Interview, candidate_name: str) -> InterviewOut:
         completed_at=interview.completed_at,
         failed_at=interview.failed_at,
         cancelled_at=interview.cancelled_at,
-        report=interview.report,
+        report=report,
     )
 
 
@@ -111,10 +125,23 @@ class InterviewService:
                     .where(Interview.id == interview_id)
                 )
             ).one_or_none()
-        if row is None:
-            raise not_found("interview")
-        interview, name = row
-        return _detail(interview, name)
+            if row is None:
+                raise not_found("interview")
+            interview, name = row
+            cipher: TenantCipher = await tenant_cipher(session)
+            report = interview_report(cipher, interview)
+            handoff = interview_handoff(cipher, interview)
+            if report is not None:
+                await record_access(
+                    session,
+                    actor,
+                    subject_type="interview",
+                    subject_id=str(interview.id),
+                    candidate_id=interview.candidate_id,
+                    data_classes=("interview_transcript",),
+                    purpose="recruiter_review",
+                )
+        return _detail(interview, name, handoff=handoff, report=report)
 
     @staticmethod
     async def _list(

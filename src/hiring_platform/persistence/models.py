@@ -19,6 +19,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Integer,
+    LargeBinary,
     Numeric,
     Text,
 )
@@ -32,6 +33,7 @@ class Base(DeclarativeBase):
         UUID: PgUUID(as_uuid=True),
         datetime: DateTime(timezone=True),
         str: Text(),
+        bytes: LargeBinary(),
         int: Integer(),
         bool: Boolean(),
         dict[str, Any]: JSONB(),
@@ -188,7 +190,11 @@ class RawSourceRecord(Base):
     received_via: Mapped[str]
     provider_event_id: Mapped[str | None]
     source_profile_id: Mapped[str | None]
-    payload: Mapped[dict[str, Any]]
+    # Legacy plaintext; new rows fill payload_ciphertext only (migration 0005).
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    payload_ciphertext: Mapped[bytes | None]
+    payload_key_version: Mapped[int | None]
+    payload_purged_at: Mapped[datetime | None]
     payload_sha256: Mapped[str]
     sourcing_run_id: Mapped[UUID | None]
     job_id: Mapped[UUID | None]
@@ -241,7 +247,12 @@ class CandidateContact(Base):
     tenant_id: Mapped[UUID]
     candidate_id: Mapped[UUID]
     kind: Mapped[str]
-    value_normalized: Mapped[str]
+    # Legacy plaintext; new rows fill the four value_* protection columns only (migration 0005).
+    value_normalized: Mapped[str | None]
+    value_ciphertext: Mapped[bytes | None]
+    value_blind_index: Mapped[bytes | None]
+    value_masked: Mapped[str | None]
+    value_key_version: Mapped[int | None]
     source_profile_id: Mapped[UUID | None]
 
 
@@ -287,6 +298,9 @@ class CandidateCV(Base):
     rejection_reason: Mapped[str | None]
     is_current: Mapped[bool]
     fetched_at: Mapped[datetime]
+    # NULL: a legacy plaintext object. Otherwise the object is sealed (protection/fields.py).
+    key_version: Mapped[int | None]
+    purged_at: Mapped[datetime | None]
 
 
 class Application(Base):
@@ -391,7 +405,11 @@ class Interview(Base):
     duration_minutes: Mapped[int]
     meet_url: Mapped[str]
     calendar_event_id: Mapped[str]
-    handoff: Mapped[dict[str, Any]]
+    # Legacy plaintext; new rows fill handoff_ciphertext only (migration 0005).
+    handoff: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    handoff_ciphertext: Mapped[bytes | None]
+    handoff_key_version: Mapped[int | None]
+    handoff_purged_at: Mapped[datetime | None]
     state: Mapped[str]
     next_action_at: Mapped[datetime | None]
     attempts: Mapped[int]
@@ -404,7 +422,11 @@ class Interview(Base):
     agent_state: Mapped[str | None]
     failure_code: Mapped[str | None]
     failure_detail: Mapped[dict[str, Any] | None]
-    report: Mapped[dict[str, Any] | None]
+    # None is SQL NULL (not JSON null): the CHECK constraints of 0005 count non-null forms.
+    report: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    report_ciphertext: Mapped[bytes | None]
+    report_key_version: Mapped[int | None]
+    report_purged_at: Mapped[datetime | None]
     prepared_at: Mapped[datetime | None]
     start_requested_at: Mapped[datetime | None]
     started_at: Mapped[datetime | None]
@@ -555,3 +577,72 @@ class ConnectorJobPost(Base):
     last_error_code: Mapped[str | None]
     synced_at: Mapped[datetime | None]
     updated_at: Mapped[datetime]
+
+
+# --- V2 task 12: data protection and governance (migration 0005) ---
+
+
+class TenantDataKey(Base):
+    __tablename__ = "tenant_data_keys"
+
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    key_version: Mapped[int] = mapped_column(primary_key=True)
+    wrapped_data_key: Mapped[bytes]
+    wrapped_index_key: Mapped[bytes]
+    wrapper: Mapped[str]
+    created_at: Mapped[datetime]
+    retired_at: Mapped[datetime | None]
+
+
+class RetentionProfile(Base):
+    """Global defaults, one per data class held here; codes match AI HRMS ``platform``."""
+
+    __tablename__ = "retention_profiles"
+
+    code: Mapped[str] = mapped_column(primary_key=True)
+    data_class: Mapped[str]
+    trigger_event: Mapped[str]
+    default_days: Mapped[int]
+    expiry_action: Mapped[str]
+    on_erasure: Mapped[str]
+    legal_reference: Mapped[str]
+    approval_status: Mapped[str]
+    stores: Mapped[list[str]]
+
+
+class TenantRetentionPolicy(Base):
+    __tablename__ = "tenant_retention_policies"
+
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    profile_code: Mapped[str] = mapped_column(primary_key=True)
+    retention_days: Mapped[int]
+    reason: Mapped[str]
+    set_by: Mapped[str]
+    updated_at: Mapped[datetime]
+
+
+class LegalHold(Base):
+    __tablename__ = "legal_holds"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    scope: Mapped[str]
+    candidate_id: Mapped[UUID | None]
+    reference: Mapped[str]
+    reason: Mapped[str]
+    placed_by: Mapped[str]
+    placed_at: Mapped[datetime]
+    released_by: Mapped[str | None]
+    released_at: Mapped[datetime | None]
+    release_reason: Mapped[str | None]
+
+
+class DataSubjectLink(Base):
+    __tablename__ = "data_subject_links"
+
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    candidate_id: Mapped[UUID] = mapped_column(primary_key=True)
+    principal_id: Mapped[UUID]
+    linked_by: Mapped[str]
+    linked_at: Mapped[datetime]
+    erased_at: Mapped[datetime | None]

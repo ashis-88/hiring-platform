@@ -6,6 +6,10 @@ happen in one fenced transaction afterwards. Provider failures are classified:
 - not found: recorded as a rejected CV (``not_found``), command completes;
 - unavailable after the adapter's own retries: the command is retried later;
 - authentication: the provider is disabled for the tenant and an operator is notified.
+
+Accepted files are sealed under the tenant's data key before they reach object storage (V2
+task 12); the row records the key version, and the object lives at the content-addressed key with
+a ``.sealed`` suffix.
 """
 
 import hashlib
@@ -22,6 +26,8 @@ from hiring_platform.cv.sniff import CVRejection, check_cv
 from hiring_platform.cv.storage import ObjectStoragePort, cv_object_key
 from hiring_platform.domain.enums import CVStatus, SourceProvider
 from hiring_platform.persistence.models import Candidate, CandidateCV
+from hiring_platform.protection.objects import put_sealed_cv
+from hiring_platform.protection.session import committed_cipher
 from hiring_platform.sourcing.contract import ResumeRef
 from hiring_platform.sourcing.errors import (
     ProviderAuthError,
@@ -87,13 +93,20 @@ class FetchCVHandler:
         media_type: str | None = None
         sha256: str | None = None
         key: str | None = None
+        key_version: int | None = None
         if content is not None:
             check = check_cv(content, declared)
             rejection, media_type = check.rejection, check.media_type
             if rejection is None and media_type is not None:
                 sha256 = hashlib.sha256(content).hexdigest()
-                key = cv_object_key(command.tenant_id, candidate_id, sha256)
-                await self._storage.put(key, content, media_type)
+                cipher = await committed_cipher(self._outbox.database, command.tenant_id)
+                key = await put_sealed_cv(
+                    self._storage,
+                    cipher,
+                    cv_object_key(command.tenant_id, candidate_id, sha256),
+                    content,
+                )
+                key_version = cipher.version
 
         async with self._outbox.fenced(command) as session:
             await self.record(
@@ -107,6 +120,7 @@ class FetchCVHandler:
                 size=len(content) if content is not None and rejection is None else None,
                 sha256=sha256,
                 key=key,
+                key_version=key_version,
                 rejection=rejection,
             )
 
@@ -124,6 +138,7 @@ class FetchCVHandler:
         sha256: str | None,
         key: str | None,
         rejection: CVRejection | None,
+        key_version: int | None = None,
     ) -> None:
         exists = await session.scalar(
             select(Candidate.id).where(Candidate.id == candidate_id).with_for_update()
@@ -154,6 +169,7 @@ class FetchCVHandler:
                 rejection_reason=reason,
                 is_current=accepted,
                 fetched_at=datetime.now(UTC),
+                key_version=key_version if key is not None else None,
             )
         )
         logger.info(
