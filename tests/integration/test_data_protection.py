@@ -15,6 +15,7 @@ from hiring_platform.cv.storage import InMemoryObjectStorage, cv_object_key
 from hiring_platform.domain.actor import Actor
 from hiring_platform.domain.enums import ContactKind, Role, SourceProvider
 from hiring_platform.errors import DomainError
+from hiring_platform.forwarding.builder import request_object_key
 from hiring_platform.interviews.service import InterviewService
 from hiring_platform.persistence.database import Database
 from hiring_platform.persistence.models import (
@@ -44,7 +45,7 @@ from hiring_platform.protection.fields import (
     is_sealed_object,
     raw_payload,
 )
-from hiring_platform.protection.objects import read_cv
+from hiring_platform.protection.objects import read_cv, read_object
 from hiring_platform.protection.session import committed_cipher, tenant_cipher
 from hiring_platform.sourcing.contract import SourcedCandidateV1
 from tests.integration.conftest import TenantClient, TenantFactory
@@ -59,6 +60,7 @@ pytestmark = pytest.mark.integration
 LEGACY_EMAIL = "asha.legacy@example.in"
 LEGACY_PAYLOAD = {"profileId": "NK-LEGACY", "email": LEGACY_EMAIL, "name": "Asha Rao"}
 CV_BYTES = b"%PDF-1.4 synthetic legacy resume"
+REQUEST_BYTES = b'{"candidate":{"email":"asha.legacy@example.in"}}'
 
 
 def admin(tenant_id: UUID) -> Actor:
@@ -102,6 +104,8 @@ async def seed_legacy(
     sha = hashlib.sha256(CV_BYTES).hexdigest()
     key = cv_object_key(tenant_id, seeded.candidate_id, sha)
     await storage.put(key, CV_BYTES, "application/pdf")
+    request_key = request_object_key(tenant_id, seeded.application_id, 1)
+    await storage.put(request_key, REQUEST_BYTES, "application/json")
     contact_id, cv_id = uuid4(), uuid4()
     async with db.tenant_transaction(tenant_id) as session:
         cipher = await tenant_cipher(session)
@@ -142,6 +146,7 @@ async def seed_legacy(
         "contact_id": contact_id,
         "cv_id": cv_id,
         "cv_key": key,
+        "request_key": request_key,
     }
 
 
@@ -233,7 +238,7 @@ async def test_backfill_encrypts_legacy_rows_and_objects(
     job = backfill(app_db, storage, tenant)
     pending = await job.pending(tenant)
     assert pending["contacts"] == 1 and pending["source_records"] == 1 and pending["documents"] == 1
-    assert pending["handoffs"] == 1 and pending["reports"] == 1
+    assert pending["handoffs"] == 1 and pending["reports"] == 1 and pending["requests"] == 1
 
     # Readers accept the legacy form before the backfill runs.
     async with app_db.tenant_transaction(tenant) as session:
@@ -245,6 +250,7 @@ async def test_backfill_encrypts_legacy_rows_and_objects(
     assert counts.failed == 0
     assert await job.pending(tenant) == {
         "contacts": 0, "source_records": 0, "handoffs": 0, "reports": 0, "documents": 0,
+        "requests": 0,
     }  # fmt: skip
 
     async with app_db.tenant_transaction(tenant) as session:
@@ -261,6 +267,9 @@ async def test_backfill_encrypts_legacy_rows_and_objects(
     assert cv.object_key == legacy["cv_key"] + ".sealed" and cv.key_version == cipher.version
     assert legacy["cv_key"] not in storage.objects  # the plaintext object is gone
     assert await read_cv(storage, cipher, cv) == CV_BYTES
+    stored_request = storage.objects[legacy["request_key"]][0]
+    assert is_sealed_object(stored_request) and b"asha" not in stored_request
+    assert await read_object(storage, cipher, legacy["request_key"]) == REQUEST_BYTES
 
     # A profile with the same e-mail still links to the same candidate, now by blind index.
     record_id = await raw_record(app_db, tenant, SourceProvider.NAUKRI)

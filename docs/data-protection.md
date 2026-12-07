@@ -58,8 +58,9 @@ columns and makes the plaintext ones nullable; it cannot encrypt because it has 
    encrypted only, and readers accept both forms.
 2. The worker's `data_protection_backfill` job encrypts the remaining plaintext in batches
    (`HIRING_PLATFORM_DATA_PROTECTION_BACKFILL_BATCH_SIZE`) and clears it; legacy CV objects are
-   sealed under `<key>.sealed`, the rows repointed and the plaintext object deleted. To finish at
-   once: `hiring-platform-data-protection backfill`.
+   sealed under `<key>.sealed`, the rows repointed and the plaintext object deleted; stored
+   Outreach requests are sealed in place (`applications.request_objects_key_version` records it).
+   To finish at once: `hiring-platform-data-protection backfill`.
 3. `hiring-platform-data-protection status` prints, per tenant, the active key version and what is
    still plaintext or under a retired key. All zeros is the completion evidence.
 4. A later migration can drop the plaintext columns once `status` is zero everywhere.

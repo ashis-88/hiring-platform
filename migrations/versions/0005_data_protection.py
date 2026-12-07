@@ -14,7 +14,9 @@ V2 task 12 (P5-REQ-007, P5-REQ-019 criterion 3, P5-REQ-073; ARCH-INV-09). See
 - Ciphertext columns are added next to the plaintext ones on ``candidate_contacts``,
   ``raw_source_records`` and ``interviews``, and the plaintext columns become nullable. CVs and
   stored Outreach requests are objects; ``candidate_cvs.key_version`` says whether a CV object is
-  sealed. **No plaintext is encrypted here**: this migration cannot reach the key-encrypting key.
+  sealed and ``applications.request_objects_key_version`` whether the backfill has sealed an
+  application's stored requests. **No plaintext is encrypted here**: this migration cannot reach
+  the key-encrypting key.
   The worker's ``data_protection_backfill`` job (or ``hiring-platform-data-protection backfill``)
   encrypts existing rows and objects and clears the plaintext; readers accept both forms until it
   finishes. CHECK constraints keep each value in exactly one form.
@@ -148,6 +150,12 @@ ALTER TABLE interviews
         CHECK ((report_ciphertext IS NULL) = (report_key_version IS NULL)),
     ADD CONSTRAINT interviews_completed_has_report CHECK ((state = 'completed')
         = (num_nonnulls(report, report_ciphertext, report_purged_at) > 0));
+
+-- Stored Outreach requests are objects named by (application, forward version); this records the
+-- key version the backfill last sealed them under (NULL: not checked since 0005).
+ALTER TABLE applications
+    ADD COLUMN request_objects_key_version integer
+        CHECK (request_objects_key_version IS NULL OR request_objects_key_version >= 1);
 
 ALTER TABLE candidate_cvs
     ADD COLUMN key_version integer CHECK (key_version IS NULL OR key_version >= 1),
@@ -298,6 +306,7 @@ def downgrade() -> None:
     op.execute("DROP TABLE IF EXISTS retention_profiles CASCADE")
     op.execute(
         """
+        ALTER TABLE applications DROP COLUMN IF EXISTS request_objects_key_version;
         ALTER TABLE candidate_cvs
             DROP CONSTRAINT IF EXISTS candidate_cvs_purged_not_current,
             DROP COLUMN IF EXISTS purged_at,

@@ -325,6 +325,8 @@ class Application(Base):
     version: Mapped[int]
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
+    # Key version the stored Outreach request objects were last sealed under (migration 0005).
+    request_objects_key_version: Mapped[int | None]
 
 
 class OutboxCommand(Base):

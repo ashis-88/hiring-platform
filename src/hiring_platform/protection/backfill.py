@@ -7,6 +7,8 @@ job does the data part, per tenant and in small batches, each in its own transac
 - raw partner payloads, interview handoffs and reports: plaintext JSON -> ciphertext;
 - CV objects: the plaintext object is read, sealed under ``<key>.sealed``, the rows are pointed at
   it, and the plaintext object is deleted;
+- stored Outreach requests: each application's request objects are sealed in place, and
+  ``applications.request_objects_key_version`` records that they were;
 - anything sealed under a retired key version is re-sealed under the active one (rotation).
 
 It is idempotent and safe to run on several workers at once (rows are claimed with
@@ -25,9 +27,11 @@ from sqlalchemy import ColumnElement, Select, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hiring_platform.cv.storage import ObjectNotFoundError, ObjectStoragePort
+from hiring_platform.forwarding.builder import request_object_key
 from hiring_platform.ingestion.dedupe import lock_tenant_ingestion
 from hiring_platform.persistence.database import Database
 from hiring_platform.persistence.models import (
+    Application,
     CandidateContact,
     CandidateCV,
     Interview,
@@ -40,9 +44,10 @@ from hiring_platform.protection.cipher import (
     raw_payload_context,
     report_context,
 )
-from hiring_platform.protection.envelope import DecryptionError
+from hiring_platform.protection.envelope import DecryptionError, payload_version
 from hiring_platform.protection.fields import (
     SEALED_CV_SUFFIX,
+    SEALED_OBJECT_MAGIC,
     contact_columns,
     handoff_columns,
     is_sealed_object,
@@ -68,11 +73,19 @@ class BackfillCounts:
     handoffs: int = 0
     reports: int = 0
     documents: int = 0
+    requests: int = 0
     failed: int = 0
 
     @property
     def total(self) -> int:
-        return self.contacts + self.source_records + self.handoffs + self.reports + self.documents
+        return (
+            self.contacts
+            + self.source_records
+            + self.handoffs
+            + self.reports
+            + self.documents
+            + self.requests
+        )
 
     def add(self, other: "BackfillCounts") -> None:
         self.contacts += other.contacts
@@ -80,6 +93,7 @@ class BackfillCounts:
         self.handoffs += other.handoffs
         self.reports += other.reports
         self.documents += other.documents
+        self.requests += other.requests
         self.failed += other.failed
 
     def as_dict(self) -> dict[str, int]:
@@ -89,6 +103,7 @@ class BackfillCounts:
             "handoffs": self.handoffs,
             "reports": self.reports,
             "documents": self.documents,
+            "requests": self.requests,
             "failed": self.failed,
         }
 
@@ -129,6 +144,7 @@ class DataProtectionBackfill:
         counts.handoffs, counts.reports = handoffs, reports
         documents, failed = await self._cvs(tenant_id)
         counts.documents, counts.failed = documents, failed
+        counts.requests = await self._requests(tenant_id)
         if counts.total or counts.failed:
             logger.info(
                 "data_protection_backfill",
@@ -167,12 +183,16 @@ class DataProtectionBackfill:
             cvs = await session.scalar(
                 select(func.count()).select_from(CandidateCV).where(_stale_cv(current))
             )
+            requests = await session.scalar(
+                select(func.count()).select_from(Application).where(_stale_requests(current))
+            )
         return {
             "contacts": int(contacts or 0),
             "source_records": int(raw or 0),
             "handoffs": int(handoffs or 0),
             "reports": int(reports or 0),
             "documents": int(cvs or 0),
+            "requests": int(requests or 0),
         }
 
     # ----- rows -----
@@ -328,6 +348,48 @@ class DataProtectionBackfill:
         return True
 
 
+    # ----- stored Outreach requests -----
+
+    async def _requests(self, tenant_id: UUID) -> int:
+        async with self.database.tenant_transaction(tenant_id) as session:
+            cipher = await tenant_cipher(session)
+            rows = await _claim(
+                session,
+                select(Application)
+                .where(_stale_requests(cipher.version))
+                .order_by(Application.id),
+                self.batch_size,
+            )
+            for row in rows:
+                for version in range(1, row.forward_version + 1):
+                    await self._seal_request(cipher, request_object_key(tenant_id, row.id, version))
+                # Not a state change: ``version`` and ``updated_at`` stay (retention trigger).
+                await session.execute(
+                    update(Application)
+                    .where(Application.id == row.id)
+                    .values(request_objects_key_version=cipher.version)
+                )
+            return len(rows)
+
+    async def _seal_request(self, cipher: TenantCipher, key: str) -> None:
+        try:
+            data = await self.storage.get(key)
+        except ObjectNotFoundError:
+            return
+        if is_sealed_object(data):
+            if payload_version(data[len(SEALED_OBJECT_MAGIC) :]) == cipher.version:
+                return
+            try:
+                content = open_object(cipher, key, data, sealed=True)
+            except DecryptionError:
+                # Unreadable: forwarding rebuilds an unreadable request from the database.
+                logger.error("stored_request_unreadable", extra={"object_key": key})
+                return
+        else:
+            content = data
+        await self.storage.put(key, seal_object(cipher, key, content), SEALED_CONTENT_TYPE)
+
+
 def _bytes(value: bytes | None) -> bytes:
     if value is None:
         raise DecryptionError()
@@ -358,6 +420,13 @@ def _stale_handoff(current: int) -> ColumnElement[bool]:
 
 def _stale_report(current: int) -> ColumnElement[bool]:
     return or_(Interview.report.is_not(None), Interview.report_key_version < current)
+
+
+def _stale_requests(current: int) -> ColumnElement[bool]:
+    return or_(
+        Application.request_objects_key_version.is_(None),
+        Application.request_objects_key_version < current,
+    )
 
 
 def _stale_cv(current: int) -> ColumnElement[bool]:
