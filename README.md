@@ -6,7 +6,7 @@ Partner API contracts are still being agreed. Until then the bundled **Fake Sour
 
 **Provider connectors (V2 task 13).** With `HIRING_PLATFORM_SOURCE_API_BACKEND=injected` the service uses the official partner connectors in `src/hiring_platform/connectors/`, driven by versioned contract files under `contracts/partners/`. The bundled contract files are **UNCERTIFIED** assumptions until Naukri and LinkedIn provide their partner specifications; production refuses them, and staging and production refuse Fake Sources. Webhook replay protection, per-tenant quota, credential rotation, reconciliation, operator health and the certification harness are described in [docs/provider-connectors.md](docs/provider-connectors.md).
 
-**Data protection and governance (V2 task 12).** Candidate contacts, raw partner payloads, CVs, stored Outreach requests, interview handoffs and reports are envelope-encrypted per tenant (AES-256-GCM, keys wrapped by a KEK outside the database); contacts are matched by HMAC blind index and shown as masked fragments. Retention profiles with tenant policies, legal holds, access audit and data-subject linkage (export, erasure) are under `/v1/privacy` (admin). Configure `HIRING_PLATFORM_SECRET_DATA_KEK` locally (`openssl rand -base64 32`); staging and production need an injected KMS key wrapper. Existing plaintext is encrypted by the worker after migration 0005; `hiring-platform-data-protection status` shows progress. See [docs/data-protection.md](docs/data-protection.md).
+**Data protection and governance (V2 task 12).** Candidate contacts, raw partner payloads, CVs, stored Outreach requests, interview handoffs and reports are envelope-encrypted per tenant (AES-256-GCM, keys wrapped by a KEK outside the database); contacts are matched by HMAC blind index and shown as masked fragments. Retention profiles with tenant policies, legal holds, access audit and data-subject linkage (export, erasure) are under `/v1/privacy` (admin). Configure `HIRING_PLATFORM_SECRET_DATA_KEK` locally (`openssl rand -base64 32`); staging and production need `KEY_WRAPPER_BACKEND=aws_kms` (or an injected KMS key wrapper). Existing plaintext is encrypted by the worker after migration 0005; `hiring-platform-data-protection status` shows progress. See [docs/data-protection.md](docs/data-protection.md).
 
 ## Specification
 
@@ -244,6 +244,10 @@ The status-event receiver reuses `WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS` (300) and
 
 Every external dependency has a `*_backend` setting (`local` or `injected`). In `staging` and `production` the service refuses to start with any `local` backend, with partner URLs that are not HTTPS or point at a local host (which keeps Fake Sources out), or with a non-HTTPS Outreach URL. `INTERVIEW_AGENT_BACKEND=local` (the fake agent) is refused there too, and the injected agent URL must be HTTPS.
 
+### Production composition (V2 task 12.1)
+
+The API and the worker compose the same container through `composition.build_container`. The secret provider, object storage, operator notifier and tenant-key wrapper each accept a managed adapter shipped here: `SECRET_PROVIDER_BACKEND=aws_secrets_manager`, `OBJECT_STORAGE_BACKEND=s3` (SSE-KMS), `OPERATOR_NOTIFIER_BACKEND=novu` and `KEY_WRAPPER_BACKEND=aws_kms`. Staging and production also require `TELEMETRY_EXPORTER=otlp` (OpenTelemetry traces and metrics over OTLP/HTTP). A refused configuration exits with status 78 and lists every offence. `GET /ready` reports each port's adapter and the result of every non-mutating readiness probe; the worker serves `/health/live`, `/health/ready` and `/ready` when `WORKER_HEALTH_PORT` is set. See [docs/production-composition.md](docs/production-composition.md).
+
 ## API overview
 
 | Area | Routes |
@@ -257,7 +261,7 @@ Every external dependency has a `*_backend` setting (`local` or `injected`). In 
 | Applications | `GET/POST /v1/jobs/{id}/applications`, `GET /v1/applications/{id}`, `POST /v1/applications/{id}/override-match`, `POST /v1/applications/approve`, `POST /v1/applications/{id}/retry` |
 | Operator | `GET /v1/operator/status`, `/quarantine`, `/dead-letters`, `POST /v1/operator/providers/{p}/enable`, `/forwarding/resume` |
 | Connectors | `GET /v1/operator/connectors/health`, `PUT …/connectors/{p}/quota`, `GET …/connectors/discrepancies`, `POST …/discrepancies/{id}/resolve`, `POST …/connectors/{p}/reconcile`, `GET/POST /v1/jobs/{id}/provider-posts[/{p}]` |
-| Health | `GET /v1/health/live`, `/ready` |
+| Health | `GET /v1/health/live`, `/v1/health/ready`, `GET /ready` (composition and capability probes) |
 
 Interactive docs are at `/docs` outside production.
 

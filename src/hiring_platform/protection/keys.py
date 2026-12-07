@@ -159,4 +159,7 @@ def require_key_wrapper(
         return validate_key_wrapper(wrapper)
     if backend == "local":
         return LocalKekWrapper(secrets, secret_name=kek_secret, environment=environment)
-    raise KeyConfigurationError("key_wrapper_backend is 'injected' but no key wrapper was given")
+    raise KeyConfigurationError(
+        f"key_wrapper_backend is {backend!r} but no key wrapper was given "
+        "(build the container with composition.build_container)"
+    )

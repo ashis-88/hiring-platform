@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hiring_platform.domain.enums import OutboxStatus
+from hiring_platform.observability.telemetry import inject_trace_context
 from hiring_platform.persistence.database import Database
 from hiring_platform.persistence.models import DeadLetter, OutboxCommand
 
@@ -61,6 +62,10 @@ class ClaimedCommand:
     attempts: int
     lease_token: UUID
     correlation_id: UUID
+    # W3C trace context of the enqueuing span (V2 task 12.1); empty when it was not traced.
+    trace_context: dict[str, str] = field(default_factory=dict)
+    # When the command became due (``next_attempt_at`` at claim time), for the queue-age metric.
+    due_at: datetime | None = None
 
 
 class LeaseLostError(RuntimeError):
@@ -77,7 +82,11 @@ async def enqueue(
     correlation_id: UUID,
     not_before: datetime | None = None,
 ) -> bool:
-    """Add a command unless one with the same key exists. Returns whether it was added."""
+    """Add a command unless one with the same key exists. Returns whether it was added.
+
+    The current span's W3C trace context is stored with the command, so the worker that runs it
+    continues the same trace (P5-REQ-006 criterion 3).
+    """
 
     values: dict[str, Any] = {
         "id": uuid4(),
@@ -86,6 +95,7 @@ async def enqueue(
         "payload": payload,
         "idempotency_key": idempotency_key,
         "correlation_id": correlation_id,
+        "trace_context": inject_trace_context() or None,
     }
     if not_before is not None:
         values["next_attempt_at"] = not_before
@@ -158,6 +168,8 @@ class Outbox:
                             OutboxCommand.payload,
                             OutboxCommand.attempts,
                             OutboxCommand.correlation_id,
+                            OutboxCommand.trace_context,
+                            OutboxCommand.next_attempt_at,
                         )
                     )
                 ).one()
@@ -170,6 +182,12 @@ class Outbox:
                         attempts=row.attempts,
                         lease_token=token,
                         correlation_id=row.correlation_id,
+                        trace_context={
+                            str(key): value
+                            for key, value in (row.trace_context or {}).items()
+                            if isinstance(value, str)
+                        },
+                        due_at=row.next_attempt_at,
                     )
                 )
             return claimed

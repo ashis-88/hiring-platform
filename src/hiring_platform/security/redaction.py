@@ -13,6 +13,8 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from hiring_platform.observability.telemetry import current_trace_ids
+
 REDACTED = "[REDACTED]"
 
 _SENSITIVE_KEY = re.compile(
@@ -77,6 +79,11 @@ class RedactingJsonFormatter(logging.Formatter):
         }
         extras = {k: v for k, v in vars(record).items() if k not in _STANDARD_RECORD_FIELDS}
         entry.update(extras)
+        # Log/trace correlation (V2 task 12.1): identifiers of the active span, when traced.
+        trace_ids = current_trace_ids()
+        if trace_ids is not None:
+            entry.setdefault("trace_id", trace_ids[0])
+            entry.setdefault("span_id", trace_ids[1])
         if record.exc_info and record.exc_info[0] is not None:
             # The exception type is safe; its message and traceback may carry candidate data.
             entry["exception_type"] = record.exc_info[0].__name__

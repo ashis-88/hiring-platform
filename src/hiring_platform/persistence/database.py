@@ -18,7 +18,8 @@ from hiring_platform.config import Settings
 if TYPE_CHECKING:
     from hiring_platform.protection.service import DataProtection
 
-EXPECTED_ALEMBIC_REVISION = "0005_data_protection"
+# V2 task 12.1 adds 0006 on top of task 12's 0005_data_protection.
+EXPECTED_ALEMBIC_REVISION = "0006_outbox_trace_context"
 # Keys of ``AsyncSession.info`` set by :meth:`Database.tenant_transaction`; read by
 # ``hiring_platform.protection.session``.
 SESSION_TENANT_KEY = "hiring_platform.tenant_id"

@@ -3,13 +3,20 @@
 Builds every service once per process. In staging and production it refuses to start while any
 backend is ``local``: a misconfigured deployment fails at boot, not on the first request that
 needs a real adapter.
+
+The API and worker entry points build it through ``composition.build_container`` (V2 task 12.1),
+which constructs the managed adapters the settings select and passes them in here as injected
+adapters. Readiness (``readiness_report``) runs every non-mutating probe through
+``readiness.ReadinessChecker``.
 """
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -35,12 +42,15 @@ from hiring_platform.interviews.handoff_client import (
 )
 from hiring_platform.interviews.service import InterviewService
 from hiring_platform.jobs.service import JobService
+from hiring_platform.observability.http import instrumented_client
+from hiring_platform.observability.telemetry import TelemetryHandle
 from hiring_platform.operations.service import OperatorService
 from hiring_platform.persistence.api_keys import DatabaseApiKeyStore
 from hiring_platform.persistence.database import Database
 from hiring_platform.privacy.service import PrivacyService
 from hiring_platform.protection.keys import KeyWrapperPort, require_key_wrapper
 from hiring_platform.protection.service import DataProtection
+from hiring_platform.readiness import ProbeTarget, ReadinessChecker, ReadinessReport
 from hiring_platform.security.api_keys import ApiKeyAuthenticator, ApiKeyStorePort
 from hiring_platform.security.secrets import SecretProviderPort, require_secret_provider
 from hiring_platform.security.workload_credentials import (
@@ -58,6 +68,31 @@ class ContainerConfigurationError(RuntimeError):
     """The configuration is not allowed in this environment."""
 
 
+def backend_kind(backend: str) -> str:
+    """``local``, ``injected`` or ``managed`` (a managed adapter shipped in this repository)."""
+
+    return backend if backend in {"local", "injected"} else "managed"
+
+
+def adapter_label(adapter: object) -> str:
+    """An adapter's descriptor name: its ``adapter_name`` or, failing that, its class name."""
+
+    name = getattr(adapter, "adapter_name", None)
+    return name if isinstance(name, str) and name else type(adapter).__name__
+
+
+async def _probe_sync(probe: Callable[[], None]) -> None:
+    # Synchronous probes may block on a network round trip; keep them off the event loop.
+    await asyncio.to_thread(probe)
+
+
+def _adapter_check(adapter: Any) -> Callable[[], Awaitable[None]]:
+    readiness_check = getattr(adapter, "readiness_check", None)
+    if callable(readiness_check):
+        return readiness_check  # type: ignore[no-any-return]
+    return lambda: _probe_sync(adapter.probe)
+
+
 @dataclass
 class ApplicationContainer:
     settings: Settings
@@ -72,8 +107,16 @@ class ApplicationContainer:
     interview_agent_adapter: InterviewAgentPort | None = None
     outreach_handoff_client: OutreachHandoffPort | None = None
     connector_state_adapter: ConnectorStatePort | None = None
-    # V2 task 12: the managed KMS adapter that wraps tenant keys (``key_wrapper_backend=injected``).
+    # The tenant-key wrapper (V2 task 12's ``KeyWrapperPort``): the managed ``aws-kms`` adapter
+    # built by ``composition.build_container`` (V2 task 12.1) or an injected one. ``None`` selects
+    # the local KEK (``key_wrapper_backend=local``) through ``require_key_wrapper``.
     key_wrapper: KeyWrapperPort | None = None
+    # Release functions for resources the composition built for this container (managed adapters'
+    # HTTP clients). Run by ``close``.
+    owned_closers: list[Callable[[], Awaitable[None]]] = field(default_factory=list)
+    # The process's telemetry, set by the entry point; listed in the composition and shut down
+    # (flushed) by ``close``.
+    telemetry: TelemetryHandle | None = None
     authenticator: ApiKeyAuthenticator = field(init=False)
     protection: DataProtection = field(init=False)
     privacy: PrivacyService = field(init=False)
@@ -100,6 +143,7 @@ class ApplicationContainer:
     _outreach_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
     _agent_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
     _handoff_http: httpx.AsyncClient | None = field(init=False, default=None, repr=False)
+    _readiness: ReadinessChecker | None = field(init=False, default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.settings.environment in PRODUCTION_LIKE_ENVIRONMENTS:
@@ -138,9 +182,9 @@ class ApplicationContainer:
         # Workload identity (V2 task 4.1): outbound credentials per audience and the inbound
         # token verifier. In ``oauth2`` mode no static cross-service key is ever read.
         self.workload = build_workload_components(self.settings, self.secret_provider)
-        self.http_client = self.http_client or httpx.AsyncClient(
-            timeout=httpx.Timeout(self.settings.provider_timeout_seconds),
-            follow_redirects=False,
+        # Partner APIs are third parties: traced and measured, but no trace context is sent.
+        self.http_client = self.http_client or instrumented_client(
+            timeout=httpx.Timeout(self.settings.provider_timeout_seconds), propagate=False
         )
         # Provider connectors (V2 task 13): official partner connectors for ``injected``, the
         # Fake_Sources interim adapters for ``local``; fakes are refused in staging/production.
@@ -192,9 +236,8 @@ class ApplicationContainer:
                 self.settings.outreach_base_url.startswith("https://")
             ):
                 raise ContainerConfigurationError("outreach_base_url must use https")
-            self._outreach_http = httpx.AsyncClient(
-                timeout=httpx.Timeout(self.settings.outreach_timeout_seconds),
-                follow_redirects=False,
+            self._outreach_http = instrumented_client(
+                timeout=httpx.Timeout(self.settings.outreach_timeout_seconds)
             )
             self.outreach = HttpOutreachClient(
                 self._outreach_http,
@@ -210,9 +253,8 @@ class ApplicationContainer:
                 self.settings.outreach_base_url.startswith("https://")
             ):
                 raise ContainerConfigurationError("outreach_base_url must use https")
-            self._handoff_http = httpx.AsyncClient(
-                timeout=httpx.Timeout(self.settings.outreach_timeout_seconds),
-                follow_redirects=False,
+            self._handoff_http = instrumented_client(
+                timeout=httpx.Timeout(self.settings.outreach_timeout_seconds)
             )
             self.outreach_handoff = HttpOutreachHandoffClient(
                 self._handoff_http,
@@ -235,7 +277,8 @@ class ApplicationContainer:
             self.notifier = LogOperatorNotifier(environment=self.settings.environment)
         else:
             raise ContainerConfigurationError(
-                "operator_notifier_backend is injected but none given"
+                f"operator_notifier_backend is {self.settings.operator_notifier_backend!r} but no "
+                "notifier was given (build the container with composition.build_container)"
             )
         if self.object_storage is not None:
             self.storage = self.object_storage
@@ -244,7 +287,10 @@ class ApplicationContainer:
                 Path(self.settings.object_storage_path), environment=self.settings.environment
             )
         else:
-            raise ContainerConfigurationError("object_storage_backend is injected but none given")
+            raise ContainerConfigurationError(
+                f"object_storage_backend is {self.settings.object_storage_backend!r} but no "
+                "object storage was given (build the container with composition.build_container)"
+            )
         self.privacy = PrivacyService(self.database, self.storage)
 
     @property
@@ -257,52 +303,146 @@ class ApplicationContainer:
         assert self.secret_provider is not None  # set in __post_init__
         return self.secret_provider
 
-    async def readiness_probe(self) -> dict[str, str]:
-        """Check every dependency. Values are ``ok`` or a short failure label, never an error
-        message, because the endpoint is unauthenticated."""
+    def composition(self) -> list[dict[str, str]]:
+        """Each port's adapter as ``{port, kind, name}``. Names and kinds only, never settings
+        values, so the list is safe on the unauthenticated readiness endpoint."""
 
-        checks: dict[str, str] = {}
-        try:
-            async with asyncio.timeout(self.settings.readiness_timeout_seconds):
-                await self.db.probe()
-            checks["database"] = "ok"
-        except Exception as exc:  # noqa: BLE001 - every failure is reported as unavailable
-            logger.warning(
-                "readiness_database_failed", extra={"exception_type": type(exc).__name__}
+        settings = self.settings
+        entries = [
+            {"port": "database", "kind": "managed", "name": "postgresql"},
+            {
+                "port": "secret_provider",
+                "kind": backend_kind(settings.secret_provider_backend),
+                "name": adapter_label(self.secrets),
+            },
+            {
+                "port": "object_storage",
+                "kind": backend_kind(settings.object_storage_backend),
+                "name": adapter_label(self.storage),
+            },
+            {
+                "port": "operator_notifier",
+                "kind": backend_kind(settings.operator_notifier_backend),
+                "name": adapter_label(self.notifier),
+            },
+        ]
+        entries.append(
+            {
+                "port": "key_wrapper",
+                "kind": backend_kind(settings.key_wrapper_backend),
+                "name": self.protection.wrapper_name,
+            }
+        )
+        entries.extend(
+            [
+                {
+                    "port": "source_api",
+                    "kind": backend_kind(settings.source_api_backend),
+                    "name": ",".join(sorted(provider.value for provider in self.sources)),
+                },
+                {
+                    "port": "interview_agent",
+                    "kind": backend_kind(settings.interview_agent_backend),
+                    "name": adapter_label(self.interview_agent),
+                },
+                {
+                    "port": "workload_identity",
+                    "kind": "local" if settings.workload_auth_mode == "static" else "managed",
+                    "name": f"workload-{settings.workload_auth_mode}",
+                },
+            ]
+        )
+        if self.telemetry is not None:
+            entries.append(self.telemetry.descriptor)
+        return entries
+
+    def readiness_targets(self) -> list[ProbeTarget]:
+        """Every non-mutating capability probe. None sends, writes, enqueues or reads a secret
+        value: the database probe reads ``alembic_version``, managed adapters use metadata calls
+        (``DescribeSecret``, ``HeadBucket``, ``DescribeKey``, Novu ``GET /v1/integrations``) and
+        the workload verifier fetches the public JWKS."""
+
+        settings = self.settings
+        targets = [
+            ProbeTarget(
+                capability="database.schema_revision",
+                port="database",
+                adapter="postgresql",
+                kind="managed",
+                check=self.db.probe,
+            ),
+            ProbeTarget(
+                capability=getattr(self.secrets, "readiness_capability", "secret_provider.probe"),
+                port="secret_provider",
+                adapter=adapter_label(self.secrets),
+                kind=backend_kind(settings.secret_provider_backend),
+                check=_adapter_check(self.secrets),
+            ),
+            ProbeTarget(
+                capability=getattr(self.storage, "readiness_capability", "object_storage.probe"),
+                port="object_storage",
+                adapter=adapter_label(self.storage),
+                kind=backend_kind(settings.object_storage_backend),
+                check=_adapter_check(self.storage),
+            ),
+        ]
+        # V2 task 12's envelope encryption, probed through its key wrapper (the local KEK, an
+        # injected wrapper or ``aws-kms`` ``DescribeKey``). No key is wrapped or unwrapped.
+        protection = self.protection
+        targets.append(
+            ProbeTarget(
+                capability=getattr(
+                    self.key_wrapper, "readiness_capability", "data_protection.probe"
+                ),
+                port="data_protection",
+                adapter=protection.wrapper_name,
+                kind=backend_kind(settings.key_wrapper_backend),
+                check=lambda: _probe_sync(protection.probe),
             )
-            checks["database"] = "unavailable"
-        try:
-            self.secrets.probe()
-            checks["secret_provider"] = "ok"
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("readiness_secrets_failed", extra={"exception_type": type(exc).__name__})
-            checks["secret_provider"] = "unavailable"
-        try:
-            self.protection.probe()
-            checks["data_protection"] = "ok"
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "readiness_data_protection_failed", extra={"exception_type": type(exc).__name__}
-            )
-            checks["data_protection"] = "unavailable"
-        try:
-            self.storage.probe()
-            checks["object_storage"] = "ok"
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("readiness_storage_failed", extra={"exception_type": type(exc).__name__})
-            checks["object_storage"] = "unavailable"
-        if self.workload.verifier is not None:
-            try:
-                async with asyncio.timeout(self.settings.readiness_timeout_seconds):
-                    await self.workload.verifier.probe()
-                checks["workload_identity"] = "ok"
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "readiness_workload_identity_failed",
-                    extra={"exception_type": type(exc).__name__},
+        )
+        if callable(getattr(self.notifier, "readiness_check", None)):
+            targets.append(
+                ProbeTarget(
+                    capability=getattr(
+                        self.notifier, "readiness_capability", "operator_notifier.probe"
+                    ),
+                    port="operator_notifier",
+                    adapter=adapter_label(self.notifier),
+                    kind=backend_kind(settings.operator_notifier_backend),
+                    check=self.notifier.readiness_check,  # type: ignore[attr-defined]
                 )
-                checks["workload_identity"] = "unavailable"
-        return checks
+            )
+        verifier = self.workload.verifier
+        if verifier is not None:
+            targets.append(
+                ProbeTarget(
+                    capability="workload_identity.jwks",
+                    port="workload_identity",
+                    adapter=f"workload-{settings.workload_auth_mode}",
+                    kind="managed",
+                    check=verifier.probe,
+                )
+            )
+        return targets
+
+    async def readiness_report(self) -> ReadinessReport:
+        """Run (or reuse, for ``readiness_cache_seconds``) every readiness probe."""
+
+        if self._readiness is None:
+            self._readiness = ReadinessChecker(
+                environment=self.settings.environment,
+                targets=self.readiness_targets(),
+                composition=self.composition(),
+                timeout_seconds=self.settings.readiness_timeout_seconds,
+                cache_seconds=self.settings.readiness_cache_seconds,
+            )
+        return await self._readiness.report()
+
+    async def readiness_probe(self) -> dict[str, str]:
+        """``{port: "ok" | "unavailable"}`` for ``/v1/health/ready``. Never an error message,
+        because the endpoint is unauthenticated."""
+
+        return (await self.readiness_report()).port_checks()
 
     async def close(self) -> None:
         if self.http_client is not None:
@@ -313,5 +453,15 @@ class ApplicationContainer:
             await self._agent_http.aclose()
         if self._handoff_http is not None:
             await self._handoff_http.aclose()
+        for closer in reversed(self.owned_closers):
+            try:
+                await closer()
+            except Exception as exc:  # noqa: BLE001 - closing must release everything else
+                logger.warning(
+                    "resource_close_failed", extra={"exception_type": type(exc).__name__}
+                )
         await self.workload.close()
         await self.db.dispose()
+        if self.telemetry is not None:
+            # Flush the last spans and metrics after everything that records them has stopped.
+            await asyncio.to_thread(self.telemetry.shutdown)
