@@ -331,6 +331,8 @@ class OutboxCommand(Base):
     correlation_id: Mapped[UUID]
     created_at: Mapped[datetime]
     completed_at: Mapped[datetime | None]
+    # W3C trace context of the enqueuing span (V2 task 12.1, migration 0006).
+    trace_context: Mapped[dict[str, Any] | None]
 
 
 class DeadLetter(Base):

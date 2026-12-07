@@ -242,6 +242,10 @@ The status-event receiver reuses `WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS` (300) and
 
 Every external dependency has a `*_backend` setting (`local` or `injected`). In `staging` and `production` the service refuses to start with any `local` backend, with partner URLs that are not HTTPS or point at a local host (which keeps Fake Sources out), or with a non-HTTPS Outreach URL. `INTERVIEW_AGENT_BACKEND=local` (the fake agent) is refused there too, and the injected agent URL must be HTTPS.
 
+### Production composition (V2 task 12.1)
+
+The API and the worker compose the same container through `composition.build_container`. The secret provider, object storage, operator notifier and tenant-key wrapper each accept a managed adapter shipped here: `SECRET_PROVIDER_BACKEND=aws_secrets_manager`, `OBJECT_STORAGE_BACKEND=s3` (SSE-KMS), `OPERATOR_NOTIFIER_BACKEND=novu` and `KEY_WRAPPER_BACKEND=aws_kms`. Staging and production also require `TELEMETRY_EXPORTER=otlp` (OpenTelemetry traces and metrics over OTLP/HTTP). A refused configuration exits with status 78 and lists every offence. `GET /ready` reports each port's adapter and the result of every non-mutating readiness probe; the worker serves `/health/live`, `/health/ready` and `/ready` when `WORKER_HEALTH_PORT` is set. See [docs/production-composition.md](docs/production-composition.md).
+
 ## API overview
 
 | Area | Routes |
@@ -255,7 +259,7 @@ Every external dependency has a `*_backend` setting (`local` or `injected`). In 
 | Applications | `GET/POST /v1/jobs/{id}/applications`, `GET /v1/applications/{id}`, `POST /v1/applications/{id}/override-match`, `POST /v1/applications/approve`, `POST /v1/applications/{id}/retry` |
 | Operator | `GET /v1/operator/status`, `/quarantine`, `/dead-letters`, `POST /v1/operator/providers/{p}/enable`, `/forwarding/resume` |
 | Connectors | `GET /v1/operator/connectors/health`, `PUT …/connectors/{p}/quota`, `GET …/connectors/discrepancies`, `POST …/discrepancies/{id}/resolve`, `POST …/connectors/{p}/reconcile`, `GET/POST /v1/jobs/{id}/provider-posts[/{p}]` |
-| Health | `GET /v1/health/live`, `/ready` |
+| Health | `GET /v1/health/live`, `/v1/health/ready`, `GET /ready` (composition and capability probes) |
 
 Interactive docs are at `/docs` outside production.
 

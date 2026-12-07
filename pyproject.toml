@@ -10,10 +10,18 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "alembic>=1.14,<2",
+  # Managed AWS adapters (V2 task 12.1): Secrets Manager and S3 (SSE-KMS). Imported only when an
+  # AWS backend is selected, so local runs never load it.
+  "boto3>=1.35,<2",
   "email-validator>=2.2,<3",
   "fastapi>=0.115,<1",
   "httpx>=0.28,<1",
   "jsonschema>=4.23,<5",
+  # Distributed tracing and metrics (V2 task 12.1, P5-REQ-006). The SDK and the OTLP/HTTP exporter
+  # are imported only when telemetry export is configured; the API is a no-op otherwise.
+  "opentelemetry-api>=1.29,<2",
+  "opentelemetry-exporter-otlp-proto-http>=1.29,<2",
+  "opentelemetry-sdk>=1.29,<2",
   "phonenumbers>=8.13,<10",
   "psycopg[binary,pool]>=3.2,<4",
   "pydantic>=2.10,<3",
@@ -78,6 +86,12 @@ python_version = "3.12"
 strict = true
 packages = ["hiring_platform", "fake_sources"]
 plugins = ["pydantic.mypy"]
+
+# boto3 and botocore ship no type information. The AWS adapters treat clients as ``Any`` and
+# check every response field they read.
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+ignore_missing_imports = true
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

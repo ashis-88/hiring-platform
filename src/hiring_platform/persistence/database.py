@@ -14,7 +14,8 @@ from sqlalchemy.ext.asyncio import (
 
 from hiring_platform.config import Settings
 
-EXPECTED_ALEMBIC_REVISION = "0004_provider_connectors"
+# V2 task 12.1 adds 0006 on top of task 12's 0005_data_protection.
+EXPECTED_ALEMBIC_REVISION = "0006_outbox_trace_context"
 
 
 class DatabaseReadinessError(RuntimeError):

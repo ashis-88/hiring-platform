@@ -2,7 +2,8 @@
 
 Notifications are queued as ``notify_operator`` outbox commands so they survive restarts; the
 handler hands them to an :class:`OperatorNotifierPort`. The local adapter writes a structured
-warning log line. A deployment injects an email or chat adapter.
+warning log line. Staging and production use the managed Novu adapter
+(``managed/novu.py``, ``operator_notifier_backend=novu``) or an injected one.
 """
 
 import logging
@@ -12,6 +13,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS, Environment
+from hiring_platform.observability.telemetry import instruments
 from hiring_platform.workers.outbox import ClaimedCommand, CommandType, Outbox, enqueue
 
 logger = logging.getLogger("hiring_platform.operator")
@@ -66,10 +68,23 @@ class NotifyOperatorHandler:
 
     async def __call__(self, command: ClaimedCommand) -> None:
         payload = command.payload
-        await self._notifier.notify(
-            command.tenant_id,
-            str(payload.get("category")),
-            {"subject": payload.get("subject"), **dict(payload.get("details") or {})},
-        )
+        category = str(payload.get("category"))
+        outcome = "failed"
+        try:
+            await self._notifier.notify(
+                command.tenant_id,
+                category,
+                {"subject": payload.get("subject"), **dict(payload.get("details") or {})},
+            )
+            outcome = "delivered"
+        finally:
+            # Categories are a closed, code-defined set, so the attribute stays low-cardinality.
+            instruments().operator_notifications.add(
+                1,
+                {
+                    "hiring_platform.notification.category": category[:64],
+                    "hiring_platform.outcome": outcome,
+                },
+            )
         async with self._outbox.fenced(command):
             pass

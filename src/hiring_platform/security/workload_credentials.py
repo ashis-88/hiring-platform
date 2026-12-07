@@ -24,6 +24,7 @@ from dataclasses import dataclass
 import httpx
 
 from hiring_platform.config import Settings
+from hiring_platform.observability.http import instrumented_client
 from hiring_platform.security.secrets import SecretProviderPort
 from hiring_platform.security.workload_identity import (
     TENANT_HEADER,
@@ -137,9 +138,9 @@ def build_workload_components(
         assert settings.workload_token_endpoint is not None  # enforced by Settings
         assert settings.workload_issuer is not None
         assert settings.workload_jwks_url is not None
-        http = httpx.AsyncClient(
-            timeout=httpx.Timeout(settings.workload_token_timeout_seconds),
-            follow_redirects=False,
+        # The identity provider gets no internal trace context (V2 task 12.1).
+        http = instrumented_client(
+            timeout=httpx.Timeout(settings.workload_token_timeout_seconds), propagate=False
         )
         secret_name = (
             settings.workload_private_key_secret_name

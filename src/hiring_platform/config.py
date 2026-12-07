@@ -1,8 +1,11 @@
 """Validated service configuration.
 
 Every external dependency has a ``*_backend`` setting. ``local`` selects the bundled adapter for
-development and tests; ``injected`` means the deployment supplies a real implementation. The
-container refuses to start in staging or production while any backend is ``local``.
+development and tests; ``injected`` means the deployment supplies a real implementation; the secret
+provider, object storage, operator notifier and key wrapper also accept the name of a managed
+adapter shipped here (``aws_secrets_manager``, ``s3``, ``novu``, ``aws_kms``), which
+``composition.build_container`` builds. The container refuses to start in staging or production
+while any backend is ``local``; ``composition`` additionally requires OTLP telemetry there.
 """
 
 from functools import lru_cache
@@ -51,10 +54,59 @@ class Settings(BaseSettings):
     database_connect_timeout_seconds: int = Field(default=5, ge=1, le=60)
     readiness_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
 
-    secret_provider_backend: Backend = "local"
-    operator_notifier_backend: Backend = "local"
-    object_storage_backend: Backend = "local"
+    # Each of these three is ``local`` (development adapter, refused in staging and production),
+    # ``injected`` (the deployment passes an adapter to ``composition.build_container``) or the
+    # name of a managed adapter this repository ships (V2 task 12.1;
+    # docs/production-composition.md).
+    secret_provider_backend: Literal["local", "injected", "aws_secrets_manager"] = "local"
+    operator_notifier_backend: Literal["local", "injected", "novu"] = "local"
+    object_storage_backend: Literal["local", "injected", "s3"] = "local"
     object_storage_path: str = "var/objects"
+
+    # ---- Managed adapters (V2 task 12.1). Identifiers and secret *names* only: AWS credentials
+    # come from the workload's IAM role (the SDK default provider chain), the Novu API key is a
+    # secret name resolved through the secret provider at the moment of use.
+    aws_region: str | None = Field(default=None, pattern=r"^[a-z]{2}(-[a-z]+)+-\d$")
+    aws_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    # Prepended to every secret name, e.g. "hiring-platform/production/".
+    secrets_manager_prefix: str = Field(default="", max_length=256, pattern=r"^[A-Za-z0-9/_+=.@-]*$")
+    secrets_cache_ttl_seconds: int = Field(default=300, ge=0, le=3600)
+    # How long a cached value may still be served after its TTL when a refresh fails transiently.
+    secrets_max_stale_seconds: int = Field(default=900, ge=0, le=3600)
+    s3_bucket: str | None = Field(default=None, min_length=3, max_length=63)
+    s3_key_prefix: str = Field(default="", max_length=256, pattern=r"^([A-Za-z0-9_.-]+/)*$")
+    s3_kms_key_id: str | None = Field(default=None, min_length=1, max_length=2048)
+    s3_expected_bucket_owner: str | None = Field(default=None, pattern=r"^\d{12}$")
+    # Tenant-key wrapping (key_wrapper_backend=aws_kms). An alias, ARN or key id. Previous keys
+    # (ids or ARNs, not aliases) still unwrap rows written before a KMS key replacement.
+    kms_key_id: str | None = Field(default=None, min_length=1, max_length=2048)
+    kms_previous_key_ids: tuple[str, ...] = ()
+    novu_api_url: str = "https://api.novu.co"
+    novu_api_key_secret: str = "novu-api-key"
+    novu_operator_workflow_id: str | None = Field(default=None, min_length=1, max_length=255)
+    novu_operator_topic_key: str | None = Field(default=None, min_length=1, max_length=255)
+    novu_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+
+    # ---- Telemetry (V2 task 12.1, P5-REQ-006). ``none`` keeps the OpenTelemetry API as a no-op;
+    # ``console`` prints spans and metrics (local debugging only); ``otlp`` exports over OTLP/HTTP
+    # to a collector. Staging and production require ``otlp``.
+    telemetry_exporter: Literal["none", "console", "otlp"] = "none"
+    # Collector base URL; ``/v1/traces`` and ``/v1/metrics`` are appended.
+    otlp_endpoint: str | None = None
+    # Optional secret name holding exporter headers as JSON ({"authorization": "..."}).
+    otlp_headers_secret: str | None = None
+    otlp_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    # Head sampling ratio for new traces; a sampled or unsampled parent is always respected.
+    trace_sample_ratio: float = Field(default=1.0, ge=0, le=1)
+    metrics_export_interval_seconds: float = Field(default=60.0, ge=1, le=3600)
+
+    # ---- Readiness and worker health.
+    readiness_cache_seconds: float = Field(default=5.0, ge=0, le=60)
+    # When set, the worker serves /health/live, /health/ready and /ready on this port.
+    worker_health_port: int | None = Field(default=None, ge=1, le=65535)
+    worker_health_host: str = "127.0.0.1"
+    # The worker is reported not live when no tick has finished for this long.
+    worker_liveness_stale_seconds: float = Field(default=900.0, ge=30, le=86400)
 
     worker_interval_seconds: float = Field(default=5.0, gt=0, le=3600)
     worker_lease_seconds: int = Field(default=120, ge=10, le=3600)
@@ -171,6 +223,12 @@ class Settings(BaseSettings):
     outreach_workload_audience: str = Field(default="candidate-engagement", min_length=1)
     interview_agent_workload_audience: str = Field(default="interview-execution", min_length=1)
 
+    # Tenant-key wrapping (V2 task 12 defines the port, ``protection.keys.KeyWrapperPort``; V2 task
+    # 12.1 adds the managed adapter). ``local`` is task 12's local KEK (refused in staging and
+    # production), ``injected`` a deployment-supplied wrapper, ``aws_kms`` the managed
+    # ``managed.aws.kms_key_wrapper.AwsKmsKeyWrapper`` built by ``composition.build_container``.
+    key_wrapper_backend: Literal["local", "injected", "aws_kms"] = "local"
+
     @field_validator("database_url")
     @classmethod
     def _require_psycopg_driver(cls, value: PostgresDsn) -> PostgresDsn:
@@ -267,6 +325,57 @@ class Settings(BaseSettings):
         for name, (current, following) in pairs.items():
             if following is not None and following == current:
                 raise ValueError(f"the next {name} version must differ from the current one")
+        return self
+
+    @model_validator(mode="after")
+    def _managed_adapters(self) -> "Settings":
+        """Each selected managed adapter has what it needs, in every environment (V2 task 12.1)."""
+
+        missing: list[str] = []
+        if (
+            self.secret_provider_backend == "aws_secrets_manager"
+            or self.object_storage_backend == "s3"
+            or self.key_wrapper_backend == "aws_kms"
+        ) and not self.aws_region:
+            missing.append("aws_region")
+        if self.key_wrapper_backend == "aws_kms" and not self.kms_key_id:
+            missing.append("kms_key_id")
+        if any(
+            not value.strip() or value.startswith("alias/") for value in self.kms_previous_key_ids
+        ):
+            raise ValueError("kms_previous_key_ids must be key ids or key ARNs, not aliases")
+        if self.object_storage_backend == "s3":
+            if not self.s3_bucket:
+                missing.append("s3_bucket")
+            if not self.s3_kms_key_id:
+                missing.append("s3_kms_key_id")
+        if self.operator_notifier_backend == "novu":
+            if not self.novu_operator_workflow_id:
+                missing.append("novu_operator_workflow_id")
+            if not self.novu_operator_topic_key:
+                missing.append("novu_operator_topic_key")
+        if self.telemetry_exporter == "otlp" and not self.otlp_endpoint:
+            missing.append("otlp_endpoint")
+        if missing:
+            raise ValueError(
+                "the selected adapters need: "
+                + ", ".join(f"HIRING_PLATFORM_{name.upper()}" for name in missing)
+            )
+        validate_secret_name(self.novu_api_key_secret)
+        if self.otlp_headers_secret is not None:
+            validate_secret_name(self.otlp_headers_secret)
+        urls = {"novu_api_url": self.novu_api_url}
+        if self.otlp_endpoint is not None:
+            urls["otlp_endpoint"] = self.otlp_endpoint
+        for name, url in urls.items():
+            if not url.startswith(("https://", "http://")):
+                raise ValueError(f"{name} must be an http(s) URL")
+            if self.environment in PRODUCTION_LIKE_ENVIRONMENTS and not url.startswith(
+                "https://"
+            ):
+                raise ValueError(f"{name} must use https in staging and production")
+        if self.worker_liveness_stale_seconds <= self.worker_interval_seconds:
+            raise ValueError("worker_liveness_stale_seconds must exceed worker_interval_seconds")
         return self
 
     def local_backends(self) -> tuple[str, ...]:

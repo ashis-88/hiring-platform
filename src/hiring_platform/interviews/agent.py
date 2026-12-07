@@ -40,6 +40,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from hiring_platform.config import Settings
 from hiring_platform.domain.enums import PRODUCTION_LIKE_ENVIRONMENTS, Environment
+from hiring_platform.observability.http import instrumented_client
 from hiring_platform.security.secrets import SecretProviderPort
 from hiring_platform.security.workload_credentials import OutboundCredential
 from hiring_platform.security.workload_identity import WorkloadTokenUnavailable
@@ -471,9 +472,9 @@ def require_interview_agent(
         settings.interview_agent_base_url.startswith("https://")
     ):
         raise InterviewAgentConfigurationError("interview_agent_base_url must use https")
-    client = httpx.AsyncClient(
-        timeout=httpx.Timeout(settings.interview_agent_timeout_seconds),
-        follow_redirects=False,
+    # The Interview Agent is this platform's own service: it receives the trace context.
+    client = instrumented_client(
+        timeout=httpx.Timeout(settings.interview_agent_timeout_seconds), propagate=True
     )
     return SelectedInterviewAgent(
         HttpInterviewAgent(
